@@ -1,0 +1,1794 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>
+<meta name="mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="theme-color" content="#1a0d2e"/>
+<title>Rummy Score Tracker</title>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet"/>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{min-height:100%;font-family:'Nunito',sans-serif;
+  background:#0d0520;
+  background-image:
+    radial-gradient(ellipse 80% 60% at 20% 0%, rgba(120,40,200,0.28) 0%, transparent 60%),
+    radial-gradient(ellipse 60% 50% at 80% 100%, rgba(30,80,180,0.22) 0%, transparent 55%),
+    radial-gradient(ellipse 50% 40% at 55% 50%, rgba(200,30,90,0.10) 0%, transparent 60%),
+    linear-gradient(160deg,#100422 0%,#1a0d2e 50%,#0a1628 100%);
+}
+input:focus,button:focus{outline:none}
+button{cursor:pointer;font-family:'Nunito',sans-serif;border:none}
+input{-webkit-appearance:none;appearance:none}
+input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+::-webkit-scrollbar{width:4px}
+::-webkit-scrollbar-thumb{background:rgba(160,100,255,0.35);border-radius:4px}
+::-webkit-scrollbar-track{background:transparent}
+#app{min-height:100vh}
+@keyframes fadeUp{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:translateY(0)}}
+@keyframes popIn{0%{transform:scale(0.82);opacity:0}70%{transform:scale(1.05)}100%{transform:scale(1);opacity:1}}
+@keyframes floatSuit{0%,100%{transform:translateY(0) rotate(0deg) scale(1)}50%{transform:translateY(-18px) rotate(8deg) scale(1.05)}}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:0.35}}
+@keyframes dealIn{from{opacity:0;transform:translateY(24px) rotate(-3deg)}to{opacity:1;transform:none}}
+@keyframes confettiFall{0%{transform:translateY(-20px) rotate(0deg);opacity:1}100%{transform:translateY(110vh) rotate(720deg);opacity:0}}
+@keyframes slideUp{from{opacity:0;transform:translateY(40px)}to{opacity:1;transform:none}}
+@keyframes orbitGlow{0%,100%{transform:translateY(0) scale(1);opacity:0.55}50%{transform:translateY(-30px) scale(1.1);opacity:0.85}}
+@keyframes shimmerSlide{0%{transform:translateX(-100%) skewX(-15deg)}100%{transform:translateX(250%) skewX(-15deg)}}
+@keyframes borderGlow{0%,100%{box-shadow:0 0 0 0 rgba(160,100,255,0)}50%{box-shadow:0 0 18px 2px rgba(160,100,255,0.18)}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+// ══════════════════════════════════════════════════════════════
+//  RUMMY SCORE TRACKER  v3.0
+// ══════════════════════════════════════════════════════════════
+var VERSION = "v3.0";
+var SKEY = "rummy_v7";
+var HKEY = "rummy_hist_v7";
+var RED  = "#ff4d6d";
+var GOLD = "#fbbf24";
+
+// Card rank order (highest to lowest)
+var RANKS = ["A","K","Q","J","10","9","8","7","6","5","4","3","2"];
+var RANK_VAL = {};
+RANKS.forEach(function(r,i){RANK_VAL[r]=13-i;}); // A=13, K=12 … 2=1
+
+var SUITS = ["♠","♥","♦","♣"];
+var SUIT_COLOR = {"♠":"#1e293b","♥":"#dc2626","♦":"#dc2626","♣":"#1e293b"};
+var RED_SUITS = {"♥":true,"♦":true};
+
+// Player colors
+var PCOLORS = [
+  {main:"#38bdf8",text:"#e0f2fe"},
+  {main:"#f472b6",text:"#fce7f3"},
+  {main:"#34d399",text:"#d1fae5"},
+  {main:"#fbbf24",text:"#fef3c7"},
+  {main:"#a78bfa",text:"#ede9fe"},
+  {main:"#fb923c",text:"#ffedd5"},
+  {main:"#4ade80",text:"#dcfce7"}
+];
+
+// Unique SVG card avatars per player (avatar = background card style)
+function makeCardSVG(rank,suit,suitColor){
+  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 50" width="100%" height="100%">'
+    +'<rect width="36" height="50" rx="4" fill="#fefce8" stroke="rgba(0,0,0,0.15)" stroke-width="0.5"/>'
+    +'<text x="4" y="13" font-family="Georgia,serif" font-size="10" font-weight="bold" fill="'+suitColor+'">'+rank+'</text>'
+    +'<text x="18" y="31" font-family="Georgia,serif" font-size="18" fill="'+suitColor+'" text-anchor="middle" dominant-baseline="middle">'+suit+'</text>'
+    +'<text x="32" y="44" font-family="Georgia,serif" font-size="10" font-weight="bold" fill="'+suitColor+'" text-anchor="end">'+rank+'</text>'
+    +'</svg>';
+}
+var CARD_AVATARS=[
+  makeCardSVG("A","♠","#1e293b"),
+  makeCardSVG("K","♥","#dc2626"),
+  makeCardSVG("Q","♦","#dc2626"),
+  makeCardSVG("J","♣","#1e293b"),
+  makeCardSVG("10","♠","#7c3aed"),
+  makeCardSVG("A","♥","#dc2626"),
+  makeCardSVG("K","♣","#065f46")
+];
+
+// Mini inline SVG for a picked card chip
+function pickedCardSVG(rank,suit){
+  var col=RED_SUITS[suit]?"#dc2626":"#1e293b";
+  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 38" width="18" height="24">'
+    +'<rect width="28" height="38" rx="3" fill="#fefce8" stroke="rgba(0,0,0,0.18)" stroke-width="0.8"/>'
+    +'<text x="14" y="15" font-family="Georgia,serif" font-size="9" font-weight="bold" fill="'+col+'" text-anchor="middle">'+rank+'</text>'
+    +'<text x="14" y="28" font-family="Georgia,serif" font-size="13" fill="'+col+'" text-anchor="middle" dominant-baseline="middle">'+suit+'</text>'
+    +'</svg>';
+}
+
+// ── STORAGE ──────────────────────────────────────────────────
+function sSave(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
+function sLoad(k){try{var s=localStorage.getItem(k);return s?JSON.parse(s):null;}catch(e){return null;}}
+function sDel(k){try{localStorage.removeItem(k);}catch(e){}}
+
+// ── STATE ────────────────────────────────────────────────────
+var S = {
+  screen:"welcome",
+  // Setup
+  pNames:["","","","","","",""],
+  pCards:[{r:"A",s:"♠"},{r:"K",s:"♥"},{r:"Q",s:"♦"},{r:"J",s:"♣"},
+          {r:"10",s:"♠"},{r:"9",s:"♥"},{r:"8",s:"♦"}],
+  pCount:4,
+  targetRaw:"500", dropChoice:25, custDrop:"",
+  // Game
+  scores:[], inScores:[], eType:[],
+  round:1, winner:null, showHist:false,
+  rounds:[], dropped:[], eliminated:[], pOrder:[],
+  dropCfg:null, cfmReset:false, rejoinIdx:null,
+  // Modals
+  addPlayerModal:null, editScoreModal:null,
+  renameModal:null,
+  lastRoundModal:false,
+  undoModal:false,
+  // History
+  pastGames:[], viewGame:null, savedGame:null,
+  // Mid-game entry form
+  mg:{names:["","","","","","",""],count:4,targetRaw:"500",
+      dropChoice:25,custDrop:"",rdNum:"2",scores:["","","","","","",""]}
+};
+
+(function(){
+  S.savedGame = sLoad(SKEY);
+  S.pastGames = sLoad(HKEY)||[];
+})();
+
+// ── RENDER TRIGGERS ──────────────────────────────────────────
+function ss(u){Object.assign(S,u);render();}
+function smg(u){Object.assign(S.mg,u);render();}
+
+// ── ANDROID BACK BUTTON / KEYBOARD DOWN HANDLER ──────────────
+// Push a history entry whenever any modal is open so that pressing
+// the hardware back button (or keyboard-dismiss on Android) closes
+// the modal instead of triggering the browser's "exit app" prompt.
+function anyModalOpen(){
+  return S.addPlayerModal!==null || S.editScoreModal!==null ||
+         S.renameModal!==null || S.lastRoundModal ||
+         S.undoModal || S.cfmReset || S.viewGame!==null;
+}
+function syncHistoryForModal(){
+  if(anyModalOpen()){
+    // Only push if we haven't already pushed for this modal session
+    if(!S._modalHistoryPushed){
+      history.pushState({modal:true},"");
+      S._modalHistoryPushed=true;
+    }
+  } else {
+    S._modalHistoryPushed=false;
+  }
+}
+window.addEventListener("popstate",function(e){
+  // Blur any focused input first (hides keyboard)
+  if(document.activeElement)document.activeElement.blur();
+  if(anyModalOpen()){
+    // Close whichever modal is open
+    ss({addPlayerModal:null,editScoreModal:null,renameModal:null,
+        lastRoundModal:false,undoModal:false,cfmReset:false,viewGame:null,
+        _modalHistoryPushed:false});
+    // Prevent browser from going further back
+    history.pushState({modal:false},"");
+  }
+});
+
+// ── HELPERS ──────────────────────────────────────────────────
+function getNames(){
+  return S.pNames.slice(0,S.pCount).map(function(n,i){return(n&&n.trim())?n.trim():"P"+(i+1);});
+}
+function getTarget(){return parseInt(S.targetRaw)||100;}
+
+// Active = not dropped, not eliminated
+function getActive(){
+  return S.pOrder.filter(function(i){return !S.dropped[i]&&!S.eliminated[i];});
+}
+
+// ── DEALER / FIRST-PICK LOGIC ─────────────────────────────
+// Round 1: pOrder[0] picks first (highest card), pOrder[n-1] deals (lowest card).
+// Each round: the "first picker" role rotates one step forward in pOrder.
+// firstPickIdx in active order = (round-1) % active.length
+// dealerIdx in active order    = (firstPickIdx + active.length - 1) % active.length  (one before first picker)
+function getFirstPickIdx(){
+  var a=getActive(); if(!a.length)return 0;
+  return (S.round-1) % a.length;
+}
+function getFirstPick(){
+  var a=getActive(); if(!a.length)return 0;
+  return a[getFirstPickIdx()];
+}
+function getDealer(){
+  var a=getActive(); if(!a.length)return 0;
+  var fi=getFirstPickIdx();
+  return a[(fi + a.length - 1) % a.length]; // one before first picker = dealer
+}
+
+function cardRankVal(playerIdx){
+  var pc=S.pCards[playerIdx];
+  return pc ? (RANK_VAL[pc.r]||0)*4 + (SUITS.indexOf(pc.s)||0) : 0;
+}
+
+function getAlert(i){
+  if(!S.dropCfg||S.dropped[i]||S.eliminated[i])return"none";
+  var rem=getTarget()-(S.scores[i]||0);
+  if(rem<S.dropCfg.drop)return"red";
+  if(rem<S.dropCfg.drop*2)return"yellow";
+  return"none";
+}
+function fmtDate(ts){
+  var d=new Date(ts),mo=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+  var h=d.getHours(),m=d.getMinutes(),ap=h>=12?"PM":"AM";
+  h=h%12||12;
+  return d.getDate()+" "+mo[d.getMonth()]+" "+d.getFullYear()+" "+h+":"+(m<10?"0":"")+m+" "+ap;
+}
+function autoSave(){
+  if(S.screen==="game"||S.screen==="winner"){
+    sSave(SKEY,{screen:S.screen,pNames:S.pNames,pCards:S.pCards,pCount:S.pCount,
+      targetRaw:S.targetRaw,dropChoice:S.dropChoice,custDrop:S.custDrop,
+      scores:S.scores,inScores:S.inScores,eType:S.eType,round:S.round,
+      winner:S.winner,rounds:S.rounds,dropped:S.dropped,eliminated:S.eliminated,
+      pOrder:S.pOrder,dropCfg:S.dropCfg});
+  }
+}
+
+// ══════════════════════════════════════════════════════════════
+//  ACTIONS
+// ══════════════════════════════════════════════════════════════
+function doNewGame(){
+  sDel(SKEY);
+  ss({screen:"setup",savedGame:null,
+    pNames:["","","","","","",""],
+    pCards:[{r:"A",s:"♠"},{r:"K",s:"♥"},{r:"Q",s:"♦"},{r:"J",s:"♣"},{r:"10",s:"♠"},{r:"9",s:"♥"},{r:"8",s:"♦"}],
+    pCount:4,targetRaw:"500",dropChoice:25,custDrop:"",
+    scores:[],rounds:[],dropped:[],eliminated:[],
+    round:1,winner:null,showHist:false,dropCfg:null,
+    renameModal:null,lastRoundModal:false,undoModal:false});
+}
+
+function doContinue(){
+  var sg=S.savedGame; if(!sg)return;
+  var n=sg.pCount||4;
+  ss({screen:sg.screen||"game",pNames:sg.pNames||[],
+    pCards:sg.pCards||new Array(7).fill({r:"A",s:"♠"}),pCount:n,
+    targetRaw:sg.targetRaw||"500",dropChoice:sg.dropChoice||25,custDrop:sg.custDrop||"",
+    scores:sg.scores||[],inScores:sg.inScores||[],eType:sg.eType||[],round:sg.round||1,
+    winner:sg.winner||null,rounds:sg.rounds||[],dropped:sg.dropped||[],
+    eliminated:sg.eliminated||new Array(n).fill(false),
+    pOrder:sg.pOrder||[],dropCfg:sg.dropCfg||null});
+}
+
+function doLaunch(cfg){
+  var n=S.pCount;
+  // Sort players by picked card value descending: highest = index 0 (first pick), lowest = last (dealer)
+  var indices=[];
+  for(var i=0;i<n;i++)indices.push(i);
+  indices.sort(function(a,b){return cardRankVal(b)-cardRankVal(a);});
+  // indices[0] = player with highest card (picks first in round 1)
+  // indices[n-1] = player with lowest card (deals in round 1)
+  ss({screen:"game",dropCfg:cfg,
+    scores:new Array(n).fill(0),
+    dropped:new Array(n).fill(false),
+    eliminated:new Array(n).fill(false),
+    rounds:[],round:1,
+    inScores:new Array(n).fill(""),eType:new Array(n).fill("manual"),
+    pOrder:indices,winner:null,showHist:false,
+    renameModal:null,lastRoundModal:false,undoModal:false});
+  autoSave();
+}
+
+function doMidLaunch(){
+  var mg=S.mg;
+  var drop=mg.dropChoice==="custom"?(parseInt(mg.custDrop)||0):mg.dropChoice;
+  var mid=drop===20?40:drop===25?48:Math.round(drop*1.9);
+  if(drop<=0)return;
+  var cfg={drop:drop,midDrop:mid,maxScore:80},n=mg.count;
+  var sc=[],nn=S.pNames.slice();
+  for(var i=0;i<n;i++){sc.push(parseInt(mg.scores[i])||0);nn[i]=mg.names[i];}
+  ss({screen:"game",dropCfg:cfg,pNames:nn,pCount:n,
+    targetRaw:mg.targetRaw,dropChoice:mg.dropChoice,custDrop:mg.custDrop,
+    scores:sc,dropped:new Array(n).fill(false),eliminated:new Array(n).fill(false),
+    rounds:[],round:parseInt(mg.rdNum)||1,
+    inScores:new Array(n).fill(""),eType:new Array(n).fill("manual"),
+    pOrder:(function(){var o=[];for(var i=0;i<n;i++)o.push(i);return o;}()),winner:null,showHist:false,
+    renameModal:null,lastRoundModal:false,undoModal:false});
+  autoSave();
+}
+
+function toggleEntry(i,type){
+  if(document.activeElement)document.activeElement.blur();
+  var et=S.eType.slice(),sc=S.inScores.slice();
+  if(et[i]===type){et[i]="manual";sc[i]="";}
+  else{et[i]=type;
+    sc[i]=type==="drop"?""+S.dropCfg.drop:type==="middrop"?""+S.dropCfg.midDrop:"0";}
+  ss({eType:et,inScores:sc});
+}
+
+function confirmRound(){
+  if(document.activeElement)document.activeElement.blur();
+  var di=getDealer(),fp=getFirstPick(),cfg=S.dropCfg,n=S.pCount;
+  var parsed=S.inScores.map(function(s,i){
+    if(S.dropped[i]||S.eliminated[i])return 0;
+    return Math.min(parseInt(s)||0,cfg.maxScore);
+  });
+  var newSc=S.scores.map(function(s,i){
+    return(S.dropped[i]||S.eliminated[i])?s:s+parsed[i];
+  });
+  var tgt=getTarget();
+  var newElim=S.eliminated.slice();
+  var newDropped=S.dropped.slice();
+  for(var i=0;i<n;i++){
+    if(!newElim[i]&&!newDropped[i]&&newSc[i]>=tgt)newElim[i]=true;
+  }
+  var entry={round:S.round,scores:parsed.slice(),totals:newSc.slice(),
+    types:S.eType.slice(),dropped:S.dropped.slice(),eliminated:newElim.slice(),
+    dealer:di,firstPick:fp,
+    // snapshot for undo
+    prevScores:S.scores.slice(),prevElim:S.eliminated.slice(),prevDropped:S.dropped.slice()};
+  var newRounds=S.rounds.concat([entry]);
+  var nn=getNames();
+  var stillActive=newSc.filter(function(s,i){return !newElim[i]&&!newDropped[i];});
+  if(stillActive.length<=1){
+    var minA=stillActive.length?Math.min.apply(null,stillActive):Math.min.apply(null,newSc);
+    var wi=-1;for(var wi2=0;wi2<newSc.length;wi2++){if(!newElim[wi2]&&!newDropped[wi2]&&newSc[wi2]===minA){wi=wi2;break;}}
+    if(wi<0){var minAll=Math.min.apply(null,newSc);for(var wi3=0;wi3<newSc.length;wi3++){if(newSc[wi3]===minAll){wi=wi3;break;}}}
+    var rec={id:Date.now(),date:Date.now(),players:nn.slice(0,n),winner:nn[wi],
+      scores:newSc.slice(),totalRounds:S.round,dropped:newDropped.slice(),
+      eliminated:newElim.slice(),dropCfg:cfg,targetScore:tgt,
+      rounds:newRounds,pOrder:S.pOrder.slice(),pCards:S.pCards.slice(0,n)};
+    var hist=[rec].concat(sLoad(HKEY)||[]).slice(0,20);
+    sSave(HKEY,hist);sDel(SKEY);
+    launchConfetti();
+    ss({rounds:newRounds,scores:newSc,round:S.round+1,eliminated:newElim,dropped:newDropped,
+      inScores:new Array(n).fill(""),eType:new Array(n).fill("manual"),
+      winner:nn[wi],screen:"winner",pastGames:hist});
+    return;
+  }
+  ss({rounds:newRounds,scores:newSc,round:S.round+1,eliminated:newElim,dropped:newDropped,
+    inScores:new Array(n).fill(""),eType:new Array(n).fill("manual"),lastRoundModal:false});
+  autoSave();
+}
+
+// ── UNDO LAST ROUND ───────────────────────────────────────────
+function doUndo(){
+  if(!S.rounds.length)return;
+  var last=S.rounds[S.rounds.length-1];
+  var newRounds=S.rounds.slice(0,-1);
+  ss({rounds:newRounds,scores:last.prevScores,eliminated:last.prevElim,
+    dropped:last.prevDropped,round:S.round-1,
+    inScores:new Array(S.pCount).fill(""),eType:new Array(S.pCount).fill("manual"),
+    undoModal:false,lastRoundModal:false});
+  autoSave();
+}
+
+function doRejoin(i){
+  // Score = highest score among OTHER active players + 1 (not including rejoiner's own score)
+  var otherScores=S.scores.filter(function(s,j){return j!==i;});
+  var maxOther=otherScores.length?Math.max.apply(null,otherScores):0;
+  var ns=S.scores.slice();ns[i]=maxOther+1;
+  var nd=S.dropped.slice();nd[i]=false;
+  var ne=S.eliminated.slice();ne[i]=false;
+  // Insert after current dealer (the one distributing cards)
+  var di=getDealer();
+  var no=S.pOrder.filter(function(x){return x!==i;});
+  var diPos=no.indexOf(di);
+  no.splice(diPos+1,0,i);
+  ss({scores:ns,dropped:nd,eliminated:ne,pOrder:no,rejoinIdx:null});
+  autoSave();
+}
+
+function doAddPlayer(){
+  var m=S.addPlayerModal; if(!m)return;
+  var name=m.name.trim(); if(!name)return;
+  var maxS=Math.max.apply(null,S.scores.length?S.scores:[0]);
+  var newScore=m.scoreType==="custom"?(parseInt(m.customScore)||0):maxS+1;
+  var ni=S.pCount,nn=S.pNames.slice();nn[ni]=name;
+  var newCards=S.pCards.slice();newCards[ni]={r:m.cardR||"A",s:m.cardS||"♠"};
+  var di=getDealer(),no=S.pOrder.slice();
+  no.splice(no.indexOf(di)+1,0,ni);
+  ss({pNames:nn,pCards:newCards,pCount:ni+1,
+    scores:S.scores.concat([newScore]),dropped:S.dropped.concat([false]),
+    eliminated:S.eliminated.concat([false]),
+    inScores:S.inScores.concat([""]),eType:S.eType.concat(["manual"]),
+    pOrder:no,addPlayerModal:null});
+  autoSave();
+}
+
+function doEditScore(){
+  var m=S.editScoreModal; if(!m)return;
+  var val=parseInt(m.newScore); if(isNaN(val)||val<0)return;
+  if(document.activeElement)document.activeElement.blur();
+  var ns=S.scores.slice(); ns[m.playerIdx]=val;
+  var ne=S.eliminated.slice();
+  ne[m.playerIdx]=val>=getTarget();
+  ss({scores:ns,eliminated:ne,editScoreModal:null});
+  autoSave();
+}
+
+function doRename(){
+  var m=S.renameModal; if(!m)return;
+  var name=m.newName.trim(); if(!name)return;
+  if(document.activeElement)document.activeElement.blur();
+  var nn=S.pNames.slice(); nn[m.playerIdx]=name;
+  ss({pNames:nn,renameModal:null});
+  autoSave();
+}
+
+function endGame(){
+  sDel(SKEY);
+  ss({screen:"welcome",savedGame:null,scores:[],rounds:[],dropped:[],eliminated:[],
+    dropCfg:null,cfmReset:false,round:1,winner:null,showHist:false,
+    rejoinIdx:null,addPlayerModal:null,editScoreModal:null,
+    renameModal:null,lastRoundModal:false,undoModal:false});
+}
+
+// ── CONFETTI ─────────────────────────────────────────────────
+function launchConfetti(){
+  var colors=["#ff4d6d","#fbbf24","#34d399","#38bdf8","#a78bfa","#fb923c","#f472b6"];
+  for(var i=0;i<60;i++){(function(){
+    var d=document.createElement("div");
+    var col=colors[Math.floor(Math.random()*colors.length)];
+    var size=6+Math.random()*10;
+    d.style.cssText="position:fixed;top:-20px;left:"+(Math.random()*100)+"%;"+
+      "width:"+size+"px;height:"+size+"px;background:"+col+";border-radius:50%;"+
+      "z-index:9999;pointer-events:none;"+
+      "animation:confettiFall "+(2+Math.random()*2)+"s "+(Math.random()*0.8)+"s ease-in forwards";
+    document.body.appendChild(d);
+    setTimeout(function(){if(d.parentNode)d.parentNode.removeChild(d);},4000);
+  })();}
+}
+
+// ══════════════════════════════════════════════════════════════
+//  DOM BUILDERS
+// ══════════════════════════════════════════════════════════════
+function el(tag,attrs){
+  var node=document.createElement(tag);
+  var children=Array.prototype.slice.call(arguments,2);
+  if(attrs)Object.keys(attrs).forEach(function(k){
+    if(k==="style"&&typeof attrs[k]==="object")Object.assign(node.style,attrs[k]);
+    else if(k.startsWith("on"))node.addEventListener(k.slice(2).toLowerCase(),attrs[k]);
+    else if(k==="class")node.className=attrs[k];
+    else if(k==="disabled")node.disabled=attrs[k];
+    else node.setAttribute(k,attrs[k]);
+  });
+  children.forEach(function add(c){
+    if(c===null||c===undefined||c===false)return;
+    if(Array.isArray(c)){c.forEach(add);return;}
+    if(typeof c==="string"||typeof c==="number")node.appendChild(document.createTextNode(c));
+    else node.appendChild(c);
+  });
+  return node;
+}
+
+// Casino felt + floating suits background
+function makeBg(){
+  var bg=el("div",{style:{position:"fixed",inset:"0",zIndex:"0",pointerEvents:"none",overflow:"hidden"}});
+  // Deep layered gradient base
+  bg.appendChild(el("div",{style:{position:"absolute",inset:"0",
+    backgroundImage:
+      "radial-gradient(ellipse 75% 55% at 15% 10%, rgba(130,45,200,0.32) 0%,transparent 60%),"+
+      "radial-gradient(ellipse 60% 50% at 85% 85%, rgba(30,80,190,0.25) 0%,transparent 55%),"+
+      "radial-gradient(ellipse 50% 40% at 60% 45%, rgba(200,30,80,0.13) 0%,transparent 55%),"+
+      "linear-gradient(160deg,#0d0520 0%,#1a0d2e 45%,#0a1628 100%)"}}));
+  // Subtle grid
+  bg.appendChild(el("div",{style:{position:"absolute",inset:"0",
+    backgroundImage:"linear-gradient(rgba(160,100,255,0.025) 1px,transparent 1px),linear-gradient(90deg,rgba(160,100,255,0.025) 1px,transparent 1px)",
+    backgroundSize:"48px 48px"}}));
+  // Glowing orbs
+  [{top:"-8%",left:"58%",size:"360px",color:"rgba(120,50,220,0.22)",dur:"13s",del:"0s"},
+   {top:"48%",left:"-8%",size:"280px",color:"rgba(35,90,210,0.18)",dur:"16s",del:"2s"},
+   {top:"78%",left:"72%",size:"220px",color:"rgba(220,40,100,0.15)",dur:"10s",del:"4s"}
+  ].forEach(function(o){
+    bg.appendChild(el("div",{style:{position:"absolute",top:o.top,left:o.left,
+      width:o.size,height:o.size,borderRadius:"50%",background:o.color,
+      filter:"blur(70px)",animation:"orbitGlow "+o.dur+" ease-in-out "+o.del+" infinite",
+      pointerEvents:"none"}}));
+  });
+  // Floating suit symbols
+  [{s:"♠",c:"rgba(200,180,255,0.09)",sz:64,t:8,l:5,dur:14,del:0},
+   {s:"♥",c:"rgba(255,80,80,0.13)",sz:80,t:20,l:75,dur:17,del:2},
+   {s:"♦",c:"rgba(255,80,80,0.09)",sz:56,t:55,l:15,dur:13,del:4},
+   {s:"♣",c:"rgba(200,180,255,0.07)",sz:70,t:70,l:60,dur:18,del:1},
+   {s:"♠",c:"rgba(200,180,255,0.06)",sz:48,t:38,l:88,dur:15,del:3},
+   {s:"♥",c:"rgba(255,80,80,0.08)",sz:60,t:82,l:42,dur:16,del:5}
+  ].forEach(function(f){
+    bg.appendChild(el("div",{style:{position:"absolute",fontSize:f.sz+"px",color:f.c,
+      userSelect:"none",top:f.t+"%",left:f.l+"%",lineHeight:"1",
+      filter:"drop-shadow(0 0 10px currentColor)",
+      animation:"floatSuit "+f.dur+"s ease-in-out "+f.del+"s infinite"}},f.s));
+  });
+  return bg;
+}
+
+function btn(txt,bg2,col,cb,extra){
+  var isPrimary = bg2 && (bg2.includes('gradient') || bg2.includes('#ff') || bg2.includes('rgb'));
+  var s=Object.assign({height:"50px",borderRadius:"14px",fontSize:"15px",fontWeight:"800",
+    background:bg2,color:col,border:"none",cursor:"pointer",width:"100%",
+    fontFamily:"'Nunito',sans-serif",transition:"transform 0.12s, box-shadow 0.15s",
+    position:"relative",overflow:"hidden"},extra||{});
+  var b=el("button",{style:s,onClick:cb},txt);
+  // Glossy top-light overlay
+  if(isPrimary){
+    var shine=document.createElement("span");
+    shine.style.cssText="position:absolute;top:0;left:0;right:0;height:50%;background:linear-gradient(180deg,rgba(255,255,255,0.18) 0%,rgba(255,255,255,0) 100%);border-radius:14px 14px 0 0;pointer-events:none";
+    b.appendChild(shine);
+    // Shimmer sweep on hover/touch
+    var sweep=document.createElement("span");
+    sweep.style.cssText="position:absolute;top:0;left:0;bottom:0;width:40%;background:linear-gradient(90deg,transparent,rgba(255,255,255,0.18),transparent);pointer-events:none;transform:translateX(-100%) skewX(-15deg);transition:none";
+    b.appendChild(sweep);
+    b.addEventListener("mouseenter",function(){sweep.style.transition="transform 0.5s ease";sweep.style.transform="translateX(280%) skewX(-15deg)";});
+    b.addEventListener("mouseleave",function(){sweep.style.transition="none";sweep.style.transform="translateX(-100%) skewX(-15deg)";});
+    b.addEventListener("touchstart",function(){
+      b.style.transform="scale(0.96)";
+      sweep.style.transition="transform 0.4s ease";sweep.style.transform="translateX(280%) skewX(-15deg)";
+    },{passive:true});
+  } else {
+    b.addEventListener("touchstart",function(){b.style.transform="scale(0.96)";},{passive:true});
+  }
+  b.addEventListener("touchend",function(){b.style.transform="";},{passive:true});
+  return b;
+}
+
+function inpEl(type,val,ph,onInput,extraStyle,onBlur){
+  var inp=el("input",{style:Object.assign({height:"46px",borderRadius:"12px",
+    background:"linear-gradient(145deg,rgba(255,255,255,0.07) 0%,rgba(255,255,255,0.03) 100%)",
+    border:"1.5px solid rgba(255,255,255,0.16)",
+    boxShadow:"inset 0 1px 0 rgba(255,255,255,0.08), inset 0 -1px 0 rgba(0,0,0,0.2)",
+    color:"#fff",fontSize:"16px",padding:"0 14px",fontWeight:"700",width:"100%",
+    fontFamily:"'Nunito',sans-serif",transition:"border-color 0.15s, box-shadow 0.15s"},extraStyle||{})});
+  inp.type=type||"text";inp.value=val||"";inp.placeholder=ph||"";
+  if(type==="number")inp.inputMode="numeric";
+  inp.addEventListener("input",function(){if(onInput)onInput(inp.value);});
+  inp.addEventListener("focus",function(){inp.style.borderColor=RED;inp.style.boxShadow="0 0 0 3px rgba(255,77,109,0.22), inset 0 1px 0 rgba(255,255,255,0.08)";});
+  inp.addEventListener("blur",function(){inp.style.borderColor="rgba(255,255,255,0.16)";inp.style.boxShadow="inset 0 1px 0 rgba(255,255,255,0.08), inset 0 -1px 0 rgba(0,0,0,0.2)";if(onBlur)onBlur(inp.value);});
+  return inp;
+}
+
+function lbl(t,col){
+  return el("p",{style:{color:col||"#93c5fd",fontSize:"10px",fontWeight:"800",
+    letterSpacing:"2px",textTransform:"uppercase",marginBottom:"8px"}},t);
+}
+
+function glassCard(children,extra){
+  var d=el("div",{style:Object.assign({
+    background:"linear-gradient(145deg,rgba(255,255,255,0.10) 0%,rgba(255,255,255,0.04) 60%,rgba(0,0,0,0.05) 100%)",
+    backdropFilter:"blur(24px)",WebkitBackdropFilter:"blur(24px)",
+    borderRadius:"22px",
+    border:"1px solid rgba(255,255,255,0.16)",
+    borderTop:"1px solid rgba(255,255,255,0.26)",
+    boxShadow:"0 8px 40px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.18), inset 0 -1px 0 rgba(0,0,0,0.25)",
+    padding:"18px 16px",marginBottom:"12px",
+    position:"relative",overflow:"hidden"},extra||{})});
+  // Inner gloss highlight bar at top
+  var gls=document.createElement("div");
+  gls.style.cssText="position:absolute;top:0;left:10%;right:10%;height:1px;background:linear-gradient(90deg,transparent,rgba(255,255,255,0.5),transparent);pointer-events:none";
+  d.appendChild(gls);
+  [].concat(children).forEach(function(c){if(c)d.appendChild(c);});
+  return d;
+}
+
+function stickyHeader(title,sub,onBack,right){
+  var h=el("div",{style:{position:"sticky",top:"0",zIndex:"20",
+    background:"rgba(10,3,22,0.88)",backdropFilter:"blur(28px)",WebkitBackdropFilter:"blur(28px)",
+    borderBottom:"1px solid rgba(160,100,255,0.20)",
+    boxShadow:"0 4px 24px rgba(0,0,0,0.4), inset 0 -1px 0 rgba(255,255,255,0.05)",
+    padding:"12px 14px",display:"flex",alignItems:"center",gap:"11px"}});
+  if(onBack){
+    h.appendChild(el("button",{style:{width:"36px",height:"36px",borderRadius:"10px",
+      background:"rgba(255,255,255,0.08)",color:"#fff",fontSize:"16px",flexShrink:"0",
+      border:"1px solid rgba(255,255,255,0.16)",cursor:"pointer",
+      boxShadow:"inset 0 1px 0 rgba(255,255,255,0.15)"},onClick:onBack},"←"));
+  }
+  var info=el("div",{style:{flex:"1"}});
+  info.appendChild(el("h2",{style:{color:"#fff",fontSize:"20px",fontWeight:"900",lineHeight:"1.1",
+    textShadow:"0 0 20px rgba(200,150,255,0.3)"}},title));
+  if(sub)info.appendChild(el("p",{style:{color:"rgba(255,255,255,0.38)",fontSize:"10px",marginTop:"2px"}},sub));
+  h.appendChild(info);
+  if(right)h.appendChild(right);
+  return h;
+}
+
+function pills(opts,sel,onSel){
+  var w=el("div",{style:{display:"flex",gap:"7px",marginBottom:"14px"}});
+  opts.forEach(function(o){
+    var a=o.value===sel;
+    var b=el("button",{style:{flex:"1",height:"44px",borderRadius:"12px",fontSize:"14px",
+      fontWeight:"800",cursor:"pointer",transition:"all 0.14s",fontFamily:"'Nunito',sans-serif",
+      background:a?"linear-gradient(145deg,"+RED+",#c0304f)":"rgba(255,255,255,0.07)",
+      color:a?"#fff":"rgba(255,255,255,0.55)",
+      border:"1.5px solid "+(a?RED:"rgba(255,255,255,0.14)"),
+      borderTop:a?"1.5px solid rgba(255,120,140,0.8)":"1.5px solid rgba(255,255,255,0.14)",
+      boxShadow:a?"0 4px 18px rgba(255,77,109,0.4), inset 0 1px 0 rgba(255,180,190,0.25)":"inset 0 1px 0 rgba(255,255,255,0.07)",
+      transform:a?"scale(1.04)":"scale(1)"},onClick:function(){onSel(o.value);}},o.label);
+    w.appendChild(b);
+  });
+  return w;
+}
+
+function modal(content,borderColor){
+  var ov=el("div",{style:{position:"fixed",inset:"0",background:"rgba(0,0,0,0.88)",
+    backdropFilter:"blur(20px)",WebkitBackdropFilter:"blur(20px)",
+    display:"flex",alignItems:"center",justifyContent:"center",zIndex:"200",padding:"20px"}});
+  var box=el("div",{style:{
+    background:"linear-gradient(145deg,rgba(20,8,40,0.98) 0%,rgba(10,5,22,0.99) 100%)",
+    borderRadius:"26px",
+    border:"1px solid "+(borderColor||"rgba(255,255,255,0.18)"),
+    borderTop:"1px solid rgba(255,255,255,0.28)",
+    padding:"24px",width:"100%",maxWidth:"380px",overflowY:"auto",maxHeight:"90vh",
+    boxShadow:"0 32px 80px rgba(0,0,0,0.75), inset 0 1px 0 rgba(255,255,255,0.15)",
+    animation:"popIn 0.3s cubic-bezier(0.34,1.56,0.64,1)",
+    position:"relative",overflow:"hidden"}});
+  // Glass shine bar
+  var gls=document.createElement("div");
+  gls.style.cssText="position:absolute;top:0;left:15%;right:15%;height:1px;background:linear-gradient(90deg,transparent,rgba(255,255,255,0.55),transparent);pointer-events:none";
+  box.appendChild(gls);
+  [].concat(content).forEach(function(c){if(c)box.appendChild(c);});
+  ov.appendChild(box);
+  return {ov:ov,box:box};
+}
+
+// Card avatar div
+function cardAv(playerIdx,w,h){
+  var d=document.createElement("div");
+  d.style.cssText="width:"+w+"px;height:"+h+"px;flex-shrink:0;border-radius:4px;overflow:hidden;box-shadow:0 3px 12px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.3)";
+  d.innerHTML=CARD_AVATARS[playerIdx%7];
+  return d;
+}
+
+// Card picker widget: rank row + suit row
+function makeCardPicker(playerIdx, onChange){
+  var pc=S.pCards[playerIdx]||{r:"A",s:"♠"};
+  var wrap=el("div",{style:{background:"rgba(255,255,255,0.04)",borderRadius:"12px",
+    padding:"8px 8px 6px",border:"1px solid rgba(255,255,255,0.08)",marginTop:"4px"}});
+
+  // Rank row
+  var rankRow=el("div",{style:{display:"flex",gap:"3px",marginBottom:"5px",flexWrap:"nowrap",overflowX:"auto"}});
+  RANKS.forEach(function(r){
+    var isA=pc.r===r;
+    var rb=el("button",{style:{minWidth:"26px",height:"26px",borderRadius:"6px",fontSize:"10px",
+      fontWeight:"900",cursor:"pointer",fontFamily:"'Nunito',sans-serif",flexShrink:"0",
+      background:isA?GOLD:"rgba(255,255,255,0.07)",
+      color:isA?"#1a1000":"rgba(255,255,255,0.55)",
+      border:"1px solid "+(isA?GOLD:"rgba(255,255,255,0.14)")},
+      onClick:function(){
+        var nc={r:r,s:pc.s};
+        var cards=S.pCards.slice();cards[playerIdx]=nc;
+        S.pCards=cards; pc=nc;
+        if(onChange)onChange(playerIdx,nc);
+      }},r);
+    rankRow.appendChild(rb);
+  });
+  wrap.appendChild(rankRow);
+
+  // Suit row
+  var suitRow=el("div",{style:{display:"flex",gap:"6px"}});
+  SUITS.forEach(function(suit){
+    var isA=pc.s===suit;
+    var isRed=RED_SUITS[suit];
+    var sb=el("button",{style:{flex:"1",height:"28px",borderRadius:"7px",fontSize:"15px",
+      cursor:"pointer",fontFamily:"'Nunito',sans-serif",
+      background:isA?(isRed?"rgba(220,38,38,0.35)":"rgba(30,41,59,0.6)"):"rgba(255,255,255,0.06)",
+      color:isA?(isRed?"#fca5a5":"#bfdbfe"):(isRed?"#ef4444":"rgba(255,255,255,0.55)"),
+      border:"1.5px solid "+(isA?(isRed?"rgba(220,38,38,0.5)":"rgba(100,130,200,0.5)"):"rgba(255,255,255,0.12)")},
+      onClick:function(){
+        var nc={r:pc.r,s:suit};
+        var cards=S.pCards.slice();cards[playerIdx]=nc;
+        S.pCards=cards; pc=nc;
+        if(onChange)onChange(playerIdx,nc);
+      }},suit);
+    suitRow.appendChild(sb);
+  });
+  wrap.appendChild(suitRow);
+  return wrap;
+}
+
+// ══════════════════════════════════════════════════════════════
+//  WELCOME
+// ══════════════════════════════════════════════════════════════
+function renderWelcome(){
+  var wrap=el("div",{style:{minHeight:"100vh",position:"relative",display:"flex",
+    flexDirection:"column",alignItems:"center",justifyContent:"center",padding:"30px 18px 50px"}});
+  wrap.appendChild(makeBg());
+  var inner=el("div",{style:{zIndex:"1",width:"100%",maxWidth:"420px"}});
+
+  // Logo card fan
+  var logoArea=el("div",{style:{textAlign:"center",marginBottom:"30px",animation:"dealIn 0.6s ease both"}});
+  var fan=el("div",{style:{position:"relative",height:"70px",width:"180px",margin:"0 auto 16px"}});
+  [{idx:0,rot:-20,tx:-52},{idx:1,rot:-8,tx:-22},{idx:2,rot:6,tx:10},{idx:3,rot:20,tx:44}].forEach(function(fd){
+    var fc=el("div",{style:{position:"absolute",top:"0",left:"50%",width:"44px",height:"62px",
+      borderRadius:"5px",overflow:"hidden",transform:"translateX("+fd.tx+"px) rotate("+fd.rot+"deg)",
+      boxShadow:"0 4px 16px rgba(0,0,0,0.6)",animation:"dealIn 0.5s "+(fd.idx*0.08)+"s ease both"}});
+    fc.innerHTML=CARD_AVATARS[fd.idx]; fan.appendChild(fc);
+  });
+  logoArea.appendChild(fan);
+  var titleEl=el("h1",{style:{fontSize:"48px",fontWeight:"900",lineHeight:"1",
+    background:"linear-gradient(135deg,#fff 10%,"+GOLD+" 50%,"+RED+" 90%)",
+    WebkitBackgroundClip:"text",WebkitTextFillColor:"transparent",letterSpacing:"4px"}});
+  titleEl.textContent="RUMMY";
+  logoArea.appendChild(titleEl);
+  logoArea.appendChild(el("p",{style:{color:"rgba(255,255,255,0.35)",fontSize:"11px",
+    letterSpacing:"5px",textTransform:"uppercase",marginTop:"6px"}},"Score Tracker  "+VERSION));
+  inner.appendChild(logoArea);
+
+  if(S.savedGame){
+    var sg=S.savedGame;
+    var resNames=(sg.pNames||[]).slice(0,sg.pCount||4)
+      .map(function(n,i){return(n&&n.trim())?n.trim():"P"+(i+1);}).join(", ");
+    inner.appendChild(glassCard([
+      el("div",{style:{display:"flex",alignItems:"center",gap:"11px",marginBottom:"14px"}},[
+        el("div",{style:{width:"46px",height:"46px",borderRadius:"13px",
+          background:"linear-gradient(135deg,rgba(52,211,153,0.25),rgba(16,185,129,0.1))",
+          display:"flex",alignItems:"center",justifyContent:"center",fontSize:"24px",
+          border:"1px solid rgba(52,211,153,0.3)"}},"🔄"),
+        el("div",null,[
+          el("p",{style:{color:"#6ee7b7",fontWeight:"800",fontSize:"16px"}},"Game in progress"),
+          el("p",{style:{color:"rgba(110,231,183,0.5)",fontSize:"11px",marginTop:"2px"}},
+            "Round "+sg.round+" · "+resNames)])]),
+      btn("▶  Resume Game","linear-gradient(135deg,#10b981,#047857)","#fff",doContinue,
+        {boxShadow:"0 8px 24px rgba(16,185,129,0.45)"})
+    ],{border:"1px solid rgba(52,211,153,0.35)",background:"rgba(16,185,129,0.07)"}));
+  }
+  inner.appendChild(glassCard([
+    el("div",{style:{display:"flex",alignItems:"center",gap:"11px",marginBottom:"14px"}},[
+      el("div",{style:{width:"46px",height:"46px",borderRadius:"13px",
+        background:"linear-gradient(135deg,rgba(255,77,109,0.25),rgba(255,77,109,0.08))",
+        display:"flex",alignItems:"center",justifyContent:"center",fontSize:"24px",
+        border:"1px solid rgba(255,77,109,0.3)"}},"♠"),
+      el("div",null,[
+        el("p",{style:{color:"#fff",fontWeight:"800",fontSize:"16px"}},"New Game"),
+        el("p",{style:{color:"rgba(255,255,255,0.38)",fontSize:"11px",marginTop:"2px"}},"Set up players & scoring rules")])]),
+    btn("＋  Start New Game","linear-gradient(135deg,"+RED+",#e03060)","#fff",doNewGame,
+      {boxShadow:"0 8px 24px rgba(255,77,109,0.5)"})
+  ],{border:"1px solid rgba(255,77,109,0.3)"}));
+  inner.appendChild(glassCard([
+    el("div",{style:{display:"flex",alignItems:"center",gap:"11px",marginBottom:"14px"}},[
+      el("div",{style:{width:"46px",height:"46px",borderRadius:"13px",
+        background:"linear-gradient(135deg,rgba(251,191,36,0.25),rgba(251,191,36,0.08))",
+        display:"flex",alignItems:"center",justifyContent:"center",fontSize:"22px",
+        border:"1px solid rgba(251,191,36,0.3)"}},"✏️"),
+      el("div",null,[
+        el("p",{style:{color:"#fde68a",fontWeight:"800",fontSize:"16px"}},"Enter Mid-Game"),
+        el("p",{style:{color:"rgba(251,191,36,0.5)",fontSize:"11px",marginTop:"2px"}},"Already started? Jump in here")])]),
+    btn("Enter Current Scores →","linear-gradient(135deg,#d97706,#92400e)","#fff",
+      function(){ss({screen:"midgame"});},{boxShadow:"0 8px 24px rgba(217,119,6,0.4)"})
+  ],{border:"1px solid rgba(251,191,36,0.28)"}));
+  inner.appendChild(btn("📚  Past Games ("+S.pastGames.length+")","rgba(255,255,255,0.07)","rgba(255,255,255,0.65)",
+    function(){ss({screen:"pastGames"});},
+    {border:"1px solid rgba(255,255,255,0.14)",boxShadow:"none",marginTop:"4px"}));
+  wrap.appendChild(inner); return wrap;
+}
+
+// ══════════════════════════════════════════════════════════════
+//  SETUP  (with card picker per player)
+// ══════════════════════════════════════════════════════════════
+function renderSetup(){
+  var wrap=el("div",{style:{minHeight:"100vh",background:"transparent"}});
+  wrap.appendChild(makeBg());
+  wrap.appendChild(stickyHeader("New Game","Player setup",function(){ss({screen:"welcome"});}));
+  var scroll=el("div",{style:{padding:"14px 14px 60px",position:"relative",zIndex:"1"}});
+
+  var card=glassCard([]);
+  card.appendChild(lbl("Number of Players"));
+  card.appendChild(pills([2,3,4,5,6,7].map(function(n){return{value:n,label:""+n};}),
+    S.pCount,function(v){ss({pCount:v});}));
+
+  // Rules tip — updated to reflect new card logic
+  var tip=el("div",{style:{background:"rgba(56,189,248,0.07)",borderRadius:"12px",
+    padding:"10px 13px",marginBottom:"16px",border:"1px solid rgba(56,189,248,0.22)"}});
+  tip.appendChild(el("p",{style:{color:"#38bdf8",fontSize:"12px",fontWeight:"800",marginBottom:"4px"}},"🃏 How Card Picking Works"));
+  var rules=[
+    "Each player picks a random card from the deck.",
+    "Highest card → picks cards first (1st position).",
+    "Lowest card → distributes cards (Dealer).",
+    "Order rotates each round automatically."
+  ];
+  rules.forEach(function(r){
+    tip.appendChild(el("p",{style:{color:"rgba(147,197,253,0.8)",fontSize:"11px",lineHeight:"1.7"}},
+      "• "+r));
+  });
+  card.appendChild(tip);
+
+  card.appendChild(lbl("Players — Name & Picked Card"));
+  var pl=el("div",{style:{display:"flex",flexDirection:"column",gap:"14px",marginBottom:"18px"}});
+
+  for(var i=0;i<S.pCount;i++){(function(idx){
+    var pc=S.pCards[idx]||{r:"A",s:"♠"};
+    var isRed=RED_SUITS[pc.s];
+    var container=el("div",{style:{background:"rgba(255,255,255,0.04)",borderRadius:"14px",
+      border:"1px solid rgba(255,255,255,0.09)",padding:"10px 12px"}});
+
+    // Top row: avatar + name input + card preview
+    var topRow=el("div",{style:{display:"flex",alignItems:"center",gap:"9px",marginBottom:"6px"}});
+    topRow.appendChild(cardAv(idx,28,40));
+
+    var wr=el("div",{style:{flex:"1",position:"relative"}});
+    wr.appendChild(el("span",{style:{position:"absolute",left:"11px",top:"50%",
+      transform:"translateY(-50%)",color:"rgba(255,255,255,0.2)",fontSize:"11px",
+      pointerEvents:"none",fontWeight:"700"}},"#"+(idx+1)));
+    var ni=inpEl("text",S.pNames[idx],"Player "+(idx+1)+" name",
+      function(v){S.pNames[idx]=v;},
+      {paddingLeft:"30px"},
+      function(v){var n=S.pNames.slice();n[idx]=v;ss({pNames:n});});
+    wr.appendChild(ni); topRow.appendChild(wr);
+
+    // Card preview chip
+    var chipWrap=el("div",{style:{display:"flex",flexDirection:"column",alignItems:"center",gap:"2px",flexShrink:"0"}});
+    var chip=el("div",{style:{width:"28px",height:"38px",borderRadius:"4px",overflow:"hidden",
+      boxShadow:"0 2px 8px rgba(0,0,0,0.5)"}});
+    chip.innerHTML=pickedCardSVG(pc.r,pc.s);
+    chipWrap.appendChild(chip);
+    chipWrap.appendChild(el("p",{style:{color:"rgba(255,255,255,0.3)",fontSize:"7px",
+      fontWeight:"700",letterSpacing:"1px",textTransform:"uppercase"}},"picked"));
+    topRow.appendChild(chipWrap);
+    container.appendChild(topRow);
+
+    // Card picker
+    container.appendChild(makeCardPicker(idx, function(){render();}));
+    pl.appendChild(container);
+  })(i);}
+  card.appendChild(pl);
+
+  // Target score
+  card.appendChild(lbl("Target Score"));
+  var trow=el("div",{style:{display:"flex",gap:"6px",marginBottom:"8px"}});
+  [200,300,500,1000].forEach(function(t){
+    var a=parseInt(S.targetRaw)===t;
+    trow.appendChild(el("button",{style:{flex:"1",height:"38px",borderRadius:"10px",fontSize:"13px",
+      fontWeight:"800",cursor:"pointer",fontFamily:"'Nunito',sans-serif",
+      background:a?RED:"rgba(255,255,255,0.09)",color:a?"#fff":"rgba(255,255,255,0.55)",
+      border:"1.5px solid "+(a?RED:"rgba(255,255,255,0.18)")},
+      onClick:function(){ss({targetRaw:""+t});}},t));
+  });
+  card.appendChild(trow);
+  card.appendChild(inpEl("number",S.targetRaw,"Custom…",
+    function(v){S.targetRaw=v;},{height:"50px",fontSize:"22px",fontWeight:"900"},
+    function(v){ss({targetRaw:v});}));
+  scroll.appendChild(card);
+
+  // ── Play order preview + duplicate card warning ──
+  (function(){
+    var usedCards={};
+    var hasDupe=false;
+    var previewRows=[];
+    var sortedIdx=[];
+    for(var i=0;i<S.pCount;i++)sortedIdx.push(i);
+    sortedIdx.sort(function(a,b){return cardRankVal(b)-cardRankVal(a);});
+    sortedIdx.forEach(function(i,pos){
+      var pc=S.pCards[i]||{r:"A",s:"♠"};
+      var key=pc.r+pc.s;
+      if(usedCards[key])hasDupe=true;
+      usedCards[key]=true;
+      previewRows.push({i:i,pos:pos,pc:pc,name:getNames()[i]});
+    });
+
+    var prevBox=el("div",{style:{background:"rgba(255,255,255,0.04)",borderRadius:"16px",
+      border:"1px solid rgba(255,255,255,0.09)",padding:"14px 14px",marginBottom:"12px"}});
+    prevBox.appendChild(el("p",{style:{color:"rgba(147,197,253,0.55)",fontSize:"9px",fontWeight:"800",
+      letterSpacing:"2px",textTransform:"uppercase",marginBottom:"10px"}},"🎯 Round 1 Play Order"));
+    previewRows.forEach(function(row,pos){
+      var isFirst=pos===0,isLast=pos===previewRows.length-1;
+      var rRow=el("div",{style:{display:"flex",alignItems:"center",gap:"9px",
+        padding:"7px 10px",borderRadius:"10px",marginBottom:"4px",
+        background:isFirst?"rgba(251,191,36,0.08)":isLast?"rgba(56,189,248,0.08)":"rgba(255,255,255,0.03)",
+        border:"1px solid "+(isFirst?"rgba(251,191,36,0.25)":isLast?"rgba(56,189,248,0.2)":"rgba(255,255,255,0.06)")}});
+      var posLabel=el("span",{style:{fontSize:"12px",minWidth:"20px",fontWeight:"900",
+        color:isFirst?GOLD:isLast?"#38bdf8":"rgba(255,255,255,0.35)"}},""+(pos+1)+".");
+      rRow.appendChild(posLabel);
+      rRow.appendChild(cardAv(row.i,18,26));
+      var cardChip=el("div",{style:{width:"16px",height:"22px",flexShrink:"0"}});
+      cardChip.innerHTML=pickedCardSVG(row.pc.r,row.pc.s);
+      rRow.appendChild(cardChip);
+      rRow.appendChild(el("span",{style:{flex:"1",color:isFirst?GOLD:isLast?"#93c5fd":"#fff",
+        fontWeight:"700",fontSize:"12px"}},row.name));
+      var roleTag=isFirst?"⭐ Picks First":isLast?"🂠 Deals":"";
+      if(roleTag)rRow.appendChild(el("span",{style:{fontSize:"9px",fontWeight:"800",
+        color:isFirst?"rgba(251,191,36,0.8)":"rgba(147,197,253,0.7)"}},roleTag));
+      prevBox.appendChild(rRow);
+    });
+    scroll.appendChild(prevBox);
+
+    if(hasDupe){
+      var dupWarn=el("div",{style:{background:"rgba(251,191,36,0.1)",borderRadius:"12px",
+        padding:"10px 13px",marginBottom:"12px",border:"1px solid rgba(251,191,36,0.35)",
+        display:"flex",alignItems:"center",gap:"8px"}});
+      dupWarn.appendChild(el("span",{style:{fontSize:"18px"}},"⚠️"));
+      dupWarn.appendChild(el("p",{style:{color:"#fde68a",fontSize:"11px",fontWeight:"700",lineHeight:"1.5"}},
+        "Two players have the same card! Please assign unique cards to avoid tie-breaking issues."));
+      scroll.appendChild(dupWarn);
+    }
+  })();
+
+  scroll.appendChild(btn("Next → Drop Values ♠","linear-gradient(135deg,"+RED+",#c0392b)","#fff",
+    function(){ss({screen:"dropCfg"});},{boxShadow:"0 8px 28px rgba(255,77,109,0.5)"}));
+  wrap.appendChild(scroll); return wrap;
+}
+
+// ══════════════════════════════════════════════════════════════
+//  DROP CONFIG
+// ══════════════════════════════════════════════════════════════
+function renderDropCfg(){
+  var aD=S.dropChoice==="custom"?(parseInt(S.custDrop)||0):S.dropChoice;
+  var mD=aD===20?40:aD===25?48:Math.round(aD*1.9);
+  var wrap=el("div",{style:{minHeight:"100vh",background:"transparent"}});
+  wrap.appendChild(makeBg());
+  wrap.appendChild(stickyHeader("Drop Values","Penalty points per drop",function(){ss({screen:"setup"});}));
+  var scroll=el("div",{style:{padding:"14px 14px 50px",position:"relative",zIndex:"1"}});
+  var card=glassCard([]);
+  card.appendChild(lbl("First Drop"));
+  var dr=el("div",{style:{display:"flex",gap:"8px",marginBottom:"14px"}});
+  [{v:20,l:"20"},{v:25,l:"25"},{v:"custom",l:"Custom"}].forEach(function(o){
+    var a=S.dropChoice===o.v;
+    dr.appendChild(el("button",{style:{flex:"1",height:"66px",borderRadius:"16px",fontWeight:"900",
+      cursor:"pointer",transition:"all 0.15s",fontFamily:"'Nunito',sans-serif",
+      fontSize:o.v==="custom"?"13px":"30px",
+      background:a?RED:"rgba(255,255,255,0.08)",color:a?"#fff":"rgba(255,255,255,0.55)",
+      border:"2px solid "+(a?RED:"rgba(255,255,255,0.18)"),transform:a?"scale(1.04)":"scale(1)"},
+      onClick:function(){ss({dropChoice:o.v,custDrop:o.v!=="custom"?"":S.custDrop});}},(o.l)));
+  });
+  card.appendChild(dr);
+  if(S.dropChoice==="custom")
+    card.appendChild(inpEl("number",S.custDrop,"Points…",function(v){S.custDrop=v;},
+      {fontSize:"24px",fontWeight:"900",textAlign:"center",height:"54px",border:"2px solid "+RED,marginBottom:"14px"},
+      function(v){ss({custDrop:v});}));
+  if(aD>0){
+    var pv=el("div",{style:{background:"rgba(255,255,255,0.04)",borderRadius:"16px",
+      border:"1px solid rgba(255,255,255,0.08)",padding:"16px",marginTop:"8px"}});
+    pv.appendChild(el("p",{style:{color:"rgba(147,197,253,0.45)",fontSize:"9px",
+      letterSpacing:"2px",textTransform:"uppercase",marginBottom:"14px",textAlign:"center"}},"GAME RULES"));
+    var g=el("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:"10px"}});
+    [[aD,"First Drop",GOLD],[mD,"Mid Drop","#fb923c"],[80,"Max/Round","#f472b6"]].forEach(function(x){
+      var bk=el("div",{style:{borderRadius:"14px",padding:"12px 8px",textAlign:"center",
+        background:x[2]+"20",border:"1px solid "+x[2]+"35"}});
+      bk.appendChild(el("p",{style:{color:x[2],fontSize:"28px",fontWeight:"900",fontFamily:"monospace",lineHeight:"1"}},""+x[0]));
+      bk.appendChild(el("p",{style:{color:x[2],fontSize:"10px",marginTop:"5px",fontWeight:"700",opacity:"0.7"}},x[1]));
+      g.appendChild(bk);
+    });
+    pv.appendChild(g);card.appendChild(pv);
+  }
+  scroll.appendChild(card);
+  var lb=btn("▶  Start Game","linear-gradient(135deg,"+RED+",#c0392b)","#fff",
+    function(){if(aD>0)doLaunch({drop:aD,midDrop:mD,maxScore:80});},
+    {boxShadow:aD>0?"0 8px 28px rgba(255,77,109,0.5)":"none",opacity:aD>0?"1":"0.45"});
+  lb.disabled=aD<=0; scroll.appendChild(lb); wrap.appendChild(scroll); return wrap;
+}
+
+// ══════════════════════════════════════════════════════════════
+//  MID-GAME
+// ══════════════════════════════════════════════════════════════
+function renderMidGame(){
+  var mg=S.mg;
+  var drop=mg.dropChoice==="custom"?(parseInt(mg.custDrop)||0):mg.dropChoice;
+  var wrap=el("div",{style:{minHeight:"100vh",background:"transparent"}});
+  wrap.appendChild(makeBg());
+  wrap.appendChild(stickyHeader("Enter Mid-Game","Jump into a running game",function(){ss({screen:"welcome"});}));
+  var scroll=el("div",{style:{padding:"14px 14px 50px",position:"relative",zIndex:"1"}});
+  var card=glassCard([]);
+  card.appendChild(lbl("Players"));
+  card.appendChild(pills([2,3,4,5,6,7].map(function(n){return{value:n,label:""+n};}),mg.count,function(v){smg({count:v});}));
+  card.appendChild(lbl("Names & Current Scores"));
+  var nl=el("div",{style:{display:"flex",flexDirection:"column",gap:"9px",marginBottom:"16px"}});
+  for(var i=0;i<mg.count;i++){(function(idx){
+    var row=el("div",{style:{display:"flex",alignItems:"center",gap:"8px"}});
+    row.appendChild(cardAv(idx,28,40));
+    row.appendChild(inpEl("text",mg.names[idx],"Seat "+(idx+1),
+      function(v){S.mg.names[idx]=v;},{flex:"1",padding:"0 12px"},
+      function(v){var n=S.mg.names.slice();n[idx]=v;smg({names:n});}));
+    row.appendChild(inpEl("number",mg.scores[idx],"0",function(v){S.mg.scores[idx]=v;},
+      {width:"68px",flex:"none",textAlign:"center",color:GOLD,fontSize:"17px",fontWeight:"900",
+       fontFamily:"monospace",background:"rgba(251,191,36,0.09)",borderColor:"rgba(251,191,36,0.28)",padding:"0"}));
+    nl.appendChild(row);
+  })(i);}
+  card.appendChild(nl);
+  var tc=el("div",{style:{display:"flex",gap:"10px",marginBottom:"14px"}});
+  var tw=el("div",{style:{flex:"1"}});tw.appendChild(lbl("Target Score"));
+  tw.appendChild(inpEl("number",mg.targetRaw,"500",function(v){S.mg.targetRaw=v;},null,function(v){smg({targetRaw:v});}));
+  tc.appendChild(tw);
+  var rw=el("div",{style:{flex:"1"}});rw.appendChild(lbl("Current Round"));
+  rw.appendChild(inpEl("number",mg.rdNum,"2",function(v){S.mg.rdNum=v;},null,function(v){smg({rdNum:v});}));
+  tc.appendChild(rw);card.appendChild(tc);
+  card.appendChild(lbl("First Drop"));
+  card.appendChild(pills([{value:20,label:"20"},{value:25,label:"25"},{value:"custom",label:"Custom"}],
+    mg.dropChoice,function(v){smg({dropChoice:v});}));
+  if(mg.dropChoice==="custom")
+    card.appendChild(inpEl("number",mg.custDrop,"Points",function(v){S.mg.custDrop=v;},null,function(v){smg({custDrop:v});}));
+  scroll.appendChild(card);
+  var lb2=btn("▶  Start Tracking","linear-gradient(135deg,"+RED+",#c0392b)","#fff",doMidLaunch,
+    {boxShadow:drop>0?"0 8px 28px rgba(255,77,109,0.5)":"none",opacity:drop>0?"1":"0.45"});
+  lb2.disabled=drop<=0; scroll.appendChild(lb2); wrap.appendChild(scroll); return wrap;
+}
+
+// ══════════════════════════════════════════════════════════════
+//  PAST GAMES
+// ══════════════════════════════════════════════════════════════
+function renderPastGames(){
+  var wrap=el("div",{style:{minHeight:"100vh",background:"transparent"}});
+  wrap.appendChild(makeBg());
+  var rb=S.pastGames.length?el("button",{style:{height:"32px",padding:"0 12px",borderRadius:"9px",
+    background:"rgba(255,77,109,0.14)",color:"#ff8fa3",fontSize:"11px",fontWeight:"700",
+    border:"1px solid rgba(255,77,109,0.28)",cursor:"pointer",fontFamily:"'Nunito',sans-serif"},
+    onClick:function(){if(confirm("Clear all past games?"))sDel(HKEY),ss({pastGames:[]});}},
+    "Clear All"):null;
+  wrap.appendChild(stickyHeader("Past Games",S.pastGames.length+" games",function(){ss({screen:"welcome"});},rb));
+  var scroll=el("div",{style:{padding:"14px 14px 50px",position:"relative",zIndex:"1"}});
+  if(!S.pastGames.length){
+    scroll.appendChild(el("div",{style:{textAlign:"center",padding:"70px 20px",color:"rgba(255,255,255,0.28)"}},[
+      el("div",{style:{fontSize:"56px",marginBottom:"14px"}},"📭"),
+      el("p",{style:{fontSize:"16px",fontWeight:"700"}},"No past games yet")]));
+  } else {
+    S.pastGames.forEach(function(g,gi){
+      var c=glassCard([],{padding:"14px 16px",marginBottom:"10px",animation:"fadeUp 0.4s "+(gi*0.05)+"s both"});
+      var top=el("div",{style:{display:"flex",alignItems:"flex-start",justifyContent:"space-between",marginBottom:"10px"}});
+      var left=el("div",null);
+      var wr=el("div",{style:{display:"flex",alignItems:"center",gap:"8px",marginBottom:"3px"}});
+      wr.appendChild(el("span",{style:{fontSize:"20px"}},"🏆"));
+      wr.appendChild(el("span",{style:{color:GOLD,fontWeight:"900",fontSize:"16px"}},g.winner));
+      wr.appendChild(el("span",{style:{background:"rgba(251,191,36,0.2)",color:"#fde68a",
+        fontSize:"9px",fontWeight:"800",borderRadius:"5px",padding:"2px 6px",
+        border:"1px solid rgba(251,191,36,0.3)"}},"WINNER"));
+      left.appendChild(wr);
+      left.appendChild(el("p",{style:{color:"rgba(255,255,255,0.35)",fontSize:"10px"}},
+        fmtDate(g.date)+" · "+g.totalRounds+" rounds · T:"+g.targetScore));
+      top.appendChild(left);
+      top.appendChild(el("button",{style:{height:"30px",padding:"0 12px",borderRadius:"8px",
+        background:"rgba(56,189,248,0.14)",color:"#38bdf8",fontSize:"11px",fontWeight:"800",
+        border:"1px solid rgba(56,189,248,0.28)",cursor:"pointer",fontFamily:"'Nunito',sans-serif",flexShrink:"0"},
+        onClick:function(){ss({viewGame:g,screen:"gameDetail"});}},
+        "Details →"));
+      c.appendChild(top);
+      var sr=el("div",{style:{display:"flex",gap:"6px",flexWrap:"wrap"}});
+      g.players.forEach(function(pl,pi){
+        var isW=pl===g.winner;
+        var chip=el("div",{style:{borderRadius:"9px",padding:"5px 10px",
+          background:isW?"rgba(251,191,36,0.14)":"rgba(255,255,255,0.06)",
+          border:"1px solid "+(isW?"rgba(251,191,36,0.32)":"rgba(255,255,255,0.09)")}});
+        chip.appendChild(el("p",{style:{color:isW?"#fde68a":PCOLORS[pi%7].text,fontSize:"11px",fontWeight:"800"}},pl));
+        chip.appendChild(el("p",{style:{color:isW?GOLD:"rgba(255,255,255,0.55)",
+          fontSize:"16px",fontWeight:"900",fontFamily:"monospace",textAlign:"center"}},""+g.scores[pi]));
+        sr.appendChild(chip);
+      });
+      c.appendChild(sr); scroll.appendChild(c);
+    });
+  }
+  wrap.appendChild(scroll); return wrap;
+}
+
+// ══════════════════════════════════════════════════════════════
+//  GAME DETAIL
+// ══════════════════════════════════════════════════════════════
+function renderGameDetail(){
+  var g=S.viewGame; if(!g)return renderPastGames();
+  var wrap=el("div",{style:{minHeight:"100vh",background:"transparent"}});
+  wrap.appendChild(makeBg());
+  wrap.appendChild(stickyHeader("Game Details",fmtDate(g.date),function(){ss({screen:"pastGames"});}));
+  var scroll=el("div",{style:{padding:"14px 14px 50px",position:"relative",zIndex:"1"}});
+
+  var wb=glassCard([],{textAlign:"center",background:"rgba(251,191,36,0.07)",
+    border:"1px solid rgba(251,191,36,0.35)",marginBottom:"12px"});
+  wb.appendChild(el("div",{style:{fontSize:"48px",marginBottom:"6px"}},"🏆"));
+  wb.appendChild(el("p",{style:{color:"rgba(255,255,255,0.45)",fontSize:"9px",letterSpacing:"3px",textTransform:"uppercase",marginBottom:"3px"}},"Winner"));
+  wb.appendChild(el("p",{style:{color:GOLD,fontSize:"32px",fontWeight:"900"}},g.winner));
+  var dcfg=g.dropCfg||{};
+  wb.appendChild(el("p",{style:{color:"rgba(255,255,255,0.3)",fontSize:"11px",marginTop:"5px"}},
+    g.totalRounds+" rounds · Target:"+g.targetScore+" · Drop:"+(dcfg.drop||"?")+" · Mid:"+(dcfg.midDrop||"?")));
+  scroll.appendChild(wb);
+
+  var st=glassCard([],{marginBottom:"12px"});
+  st.appendChild(lbl("Final Standings"));
+  var sorted=g.players.map(function(pl,pi){
+    return{pl:pl,pi:pi,sc:g.scores[pi],out:(g.eliminated&&g.eliminated[pi])||g.dropped[pi]};
+  }).sort(function(a,b){return a.out!==b.out?a.out?1:-1:a.sc-b.sc;});
+  sorted.forEach(function(p,rank){
+    var isW=p.pl===g.winner;
+    var row=el("div",{style:{display:"flex",alignItems:"center",justifyContent:"space-between",
+      background:isW?"rgba(251,191,36,0.1)":"rgba(255,255,255,0.04)",
+      borderRadius:"12px",padding:"10px 12px",marginBottom:"5px",
+      border:isW?"1px solid rgba(251,191,36,0.28)":"1px solid transparent"}});
+    var lft=el("div",{style:{display:"flex",alignItems:"center",gap:"9px"}});
+    lft.appendChild(el("span",{style:{fontSize:"18px",minWidth:"22px"}},rank===0?"🥇":rank===1?"🥈":rank===2?"🥉":(rank+1)+"."));
+    lft.appendChild(cardAv(p.pi,22,30));
+    lft.appendChild(el("span",{style:{color:p.out?"rgba(255,255,255,0.28)":"#fff",fontWeight:"700",fontSize:"14px"}},p.pl+(p.out?" ❌":"")));
+    row.appendChild(lft);
+    row.appendChild(el("span",{style:{color:isW?GOLD:"rgba(255,255,255,0.7)",fontWeight:"900",fontSize:"24px",fontFamily:"monospace"}},""+p.sc));
+    st.appendChild(row);
+  });
+  scroll.appendChild(st);
+
+  var hc=glassCard([]);
+  hc.appendChild(lbl("Round by Round"));
+  var tw=el("div",{style:{overflowX:"auto"}});
+  var tbl=el("table",{style:{width:"100%",borderCollapse:"separate",borderSpacing:"0 4px",
+    minWidth:g.players.length>4?(g.players.length*62)+"px":"280px"}});
+  var thead=el("thead",null),thr=el("tr",null);
+  thr.appendChild(el("th",{style:{color:"rgba(147,197,253,0.4)",fontSize:"9px",textAlign:"left",paddingBottom:"6px",textTransform:"uppercase",minWidth:"24px"}},"Rd"));
+  g.players.forEach(function(n,i){
+    thr.appendChild(el("th",{style:{color:PCOLORS[i%7].text,fontSize:"9px",fontWeight:"800",
+      textAlign:"center",paddingBottom:"6px",minWidth:"46px"}},n.length>5?n.slice(0,4)+"…":n));
+  });
+  thead.appendChild(thr);tbl.appendChild(thead);
+  var tbody=el("tbody",null);
+  (g.rounds||[]).forEach(function(h){
+    var tr=el("tr",null);
+    tr.appendChild(el("td",{style:{color:"rgba(255,255,255,0.3)",fontSize:"11px",padding:"6px 4px",
+      background:"rgba(255,255,255,0.05)",borderRadius:"7px 0 0 7px"}},"R"+h.round));
+    h.scores.forEach(function(s,i){
+      var t=(h.types&&h.types[i])||"manual",out=h.dropped&&h.dropped[i];
+      var td=el("td",{style:{textAlign:"center",padding:"6px 3px",background:"rgba(255,255,255,0.05)",
+        borderRadius:i===g.players.length-1?"0 7px 7px 0":"0"}});
+      if(out)td.appendChild(el("span",{style:{color:"rgba(255,255,255,0.12)",fontSize:"9px"}},"—"));
+      else{
+        var px=t==="drop"?"D":t==="middrop"?"M":t==="show"?"S":"+";
+        var pc2=t==="drop"?GOLD:t==="middrop"?"#fb923c":t==="show"?"#34d399":"#fff";
+        td.appendChild(el("div",{style:{color:pc2,fontSize:"11px",fontWeight:"900",fontFamily:"monospace"}},px+s));
+        td.appendChild(el("div",{style:{color:"rgba(255,255,255,0.3)",fontSize:"9px",fontFamily:"monospace"}},""+h.totals[i]));
+      }
+      tr.appendChild(td);
+    });
+    tbody.appendChild(tr);
+  });
+  tbl.appendChild(tbody);tw.appendChild(tbl);hc.appendChild(tw);scroll.appendChild(hc);
+  wrap.appendChild(scroll); return wrap;
+}
+
+// ══════════════════════════════════════════════════════════════
+//  WINNER
+// ══════════════════════════════════════════════════════════════
+function renderWinner(){
+  var nn=getNames();
+  var sorted=nn.map(function(n,i){return{n:n,sc:S.scores[i],i:i,out:S.eliminated[i]||S.dropped[i]};})
+    .sort(function(a,b){return a.out!==b.out?a.out?1:-1:a.sc-b.sc;});
+  var wrap=el("div",{style:{minHeight:"100vh",position:"relative",display:"flex",
+    flexDirection:"column",alignItems:"center",justifyContent:"center",padding:"24px",background:"transparent"}});
+  wrap.appendChild(makeBg());
+  var inner=el("div",{style:{zIndex:"1",width:"100%",maxWidth:"400px",animation:"popIn 0.6s cubic-bezier(0.34,1.56,0.64,1)"}});
+  inner.appendChild(el("div",{style:{textAlign:"center",marginBottom:"24px"}},[
+    el("div",{style:{fontSize:"74px",filter:"drop-shadow(0 0 30px rgba(251,191,36,0.8))",marginBottom:"8px"}},"🏆"),
+    el("p",{style:{color:"rgba(255,255,255,0.45)",fontSize:"10px",letterSpacing:"4px",textTransform:"uppercase",marginBottom:"5px"}},"🎉  WINNER  🎉"),
+    el("h1",{style:{color:GOLD,fontSize:"46px",fontWeight:"900",lineHeight:"1",textShadow:"0 0 40px rgba(251,191,36,0.7)"}},S.winner),
+    el("p",{style:{color:"rgba(255,255,255,0.3)",fontSize:"13px",marginTop:"8px"}},"After "+(S.round-1)+" rounds")
+  ]));
+  var sc=glassCard([],{marginBottom:"16px"});
+  sc.appendChild(lbl("Final Standings"));
+  sorted.forEach(function(p,rank){
+    var isW=p.n===S.winner;
+    var row=el("div",{style:{display:"flex",alignItems:"center",justifyContent:"space-between",
+      background:isW?"rgba(251,191,36,0.12)":"rgba(255,255,255,0.04)",
+      borderRadius:"12px",padding:"11px 13px",marginBottom:"5px",
+      border:isW?"1px solid rgba(251,191,36,0.32)":"1px solid transparent"}});
+    var lft=el("div",{style:{display:"flex",alignItems:"center",gap:"9px"}});
+    lft.appendChild(el("span",{style:{fontSize:"19px",minWidth:"22px"}},rank===0?"🥇":rank===1?"🥈":rank===2?"🥉":(rank+1)+"."));
+    lft.appendChild(cardAv(p.i,22,30));
+    // Show picked card
+    if(S.pCards[p.i]){
+      var cv=el("div",{style:{width:"16px",height:"22px",flexShrink:"0"}});
+      cv.innerHTML=pickedCardSVG(S.pCards[p.i].r,S.pCards[p.i].s);
+      lft.appendChild(cv);
+    }
+    lft.appendChild(el("span",{style:{color:p.out?"rgba(255,255,255,0.28)":"#fff",fontWeight:"700",fontSize:"14px"}},p.n+(p.out?" ❌":"")));
+    row.appendChild(lft);
+    row.appendChild(el("span",{style:{color:isW?GOLD:"rgba(255,255,255,0.7)",fontWeight:"900",fontSize:"26px",fontFamily:"monospace"}},""+p.sc));
+    sc.appendChild(row);
+  });
+  inner.appendChild(sc);
+  var br=el("div",{style:{display:"flex",gap:"10px"}});
+  br.appendChild(btn("View Board","rgba(255,255,255,0.09)","#fff",
+    function(){ss({screen:"game",winner:null});},{flex:"1",border:"1px solid rgba(255,255,255,0.18)",boxShadow:"none"}));
+  br.appendChild(btn("New Game","linear-gradient(135deg,"+RED+",#c0392b)","#fff",endGame,
+    {flex:"1",boxShadow:"0 8px 24px rgba(255,77,109,0.55)"}));
+  inner.appendChild(br); wrap.appendChild(inner); return wrap;
+}
+
+// ══════════════════════════════════════════════════════════════
+//  GAME SCREEN
+// ══════════════════════════════════════════════════════════════
+function renderGame(){
+  var nn=getNames(),di=getDealer(),fp=getFirstPick();
+  var cfg=S.dropCfg||{drop:25,midDrop:48,maxScore:80};
+  var tgt=getTarget();
+  var actSc=S.scores.filter(function(s,i){return !S.dropped[i]&&!S.eliminated[i];});
+  var minSc=actSc.length?Math.min.apply(null,actSc):-1;
+
+  var wrap=el("div",{style:{minHeight:"100vh",position:"relative",display:"flex",
+    flexDirection:"column",background:"transparent"}});
+  wrap.appendChild(makeBg());
+
+  // ── Header ──
+  var hRight=el("div",{style:{display:"flex",gap:"5px"}});
+  // History button
+  hRight.appendChild(el("button",{style:{height:"34px",padding:"0 10px",borderRadius:"10px",cursor:"pointer",
+    background:S.showHist?RED:"rgba(255,255,255,0.09)",color:"#fff",fontSize:"12px",fontWeight:"700",
+    border:"1px solid "+(S.showHist?RED:"rgba(255,255,255,0.18)"),fontFamily:"'Nunito',sans-serif"},
+    onClick:function(){ss({showHist:!S.showHist,lastRoundModal:false});}},"📋"));
+  // Undo button
+  if(S.rounds.length>0){
+    hRight.appendChild(el("button",{style:{height:"34px",padding:"0 10px",borderRadius:"10px",cursor:"pointer",
+      background:"rgba(167,139,250,0.14)",color:"#c4b5fd",fontSize:"12px",fontWeight:"700",
+      border:"1px solid rgba(167,139,250,0.28)",fontFamily:"'Nunito',sans-serif"},
+      onClick:function(){ss({undoModal:true});}},
+      "↩ Undo"));
+  }
+  // Add player
+  hRight.appendChild(el("button",{style:{height:"34px",width:"34px",borderRadius:"10px",cursor:"pointer",
+    background:"rgba(52,211,153,0.14)",color:"#6ee7b7",fontSize:"19px",fontWeight:"700",
+    border:"1px solid rgba(52,211,153,0.28)",fontFamily:"'Nunito',sans-serif"},
+    onClick:function(){ss({addPlayerModal:{name:"",scoreType:"high",customScore:"",cardR:"A",cardS:"♠"}});}},"＋"));
+  // End game
+  hRight.appendChild(el("button",{style:{height:"34px",width:"34px",borderRadius:"10px",cursor:"pointer",
+    background:"rgba(255,77,109,0.12)",color:"#ff8fa3",fontSize:"14px",
+    border:"1px solid rgba(255,77,109,0.24)",fontFamily:"'Nunito',sans-serif"},
+    onClick:function(){ss({cfmReset:true});}},"✕"));
+
+  wrap.appendChild(stickyHeader("Rummy 🃏",
+    "Rd "+S.round+" · T:"+tgt+" · Drop:"+cfg.drop+" · Mid:"+cfg.midDrop,null,hRight));
+
+  var scroll=el("div",{style:{flex:"1",overflowY:"auto",padding:"12px 13px 40px",position:"relative",zIndex:"1"}});
+
+  if(!S.showHist){
+    // ── Dealer / First-pick banner ──
+    var banner=el("div",{style:{background:"rgba(255,255,255,0.05)",borderRadius:"14px",
+      border:"1px solid rgba(56,189,248,0.2)",padding:"10px 14px",
+      display:"flex",gap:"12px",alignItems:"center",marginBottom:"12px"}});
+    var dc=el("div",{style:{flex:"1"}});
+    dc.appendChild(el("p",{style:{color:"rgba(255,255,255,0.3)",fontSize:"9px",letterSpacing:"1.5px",textTransform:"uppercase",marginBottom:"3px"}},"Rd "+S.round+" Dealer 🂠"));
+    var dealerName=el("div",{style:{display:"flex",alignItems:"center",gap:"5px"}});
+    dealerName.appendChild(el("p",{style:{color:"#38bdf8",fontWeight:"800",fontSize:"14px"}},nn[di]));
+    if(S.pCards[di]){var dchip=el("div",{style:{width:"14px",height:"20px"}});dchip.innerHTML=pickedCardSVG(S.pCards[di].r,S.pCards[di].s);dealerName.appendChild(dchip);}
+    dc.appendChild(dealerName);
+    banner.appendChild(dc);
+    banner.appendChild(el("div",{style:{width:"1px",background:"rgba(255,255,255,0.1)",alignSelf:"stretch"}}));
+    var pc=el("div",{style:{flex:"1"}});
+    pc.appendChild(el("p",{style:{color:"rgba(255,255,255,0.3)",fontSize:"9px",letterSpacing:"1.5px",textTransform:"uppercase",marginBottom:"3px"}},"First to Pick ⭐"));
+    var fpRow=el("div",{style:{display:"flex",alignItems:"center",gap:"5px"}});
+    fpRow.appendChild(el("span",{style:{animation:"blink 1.8s ease-in-out infinite"}},"⭐"));
+    fpRow.appendChild(el("span",{style:{color:GOLD,fontWeight:"800",fontSize:"14px"}},nn[fp]));
+    if(S.pCards[fp]){var fpchip=el("div",{style:{width:"14px",height:"20px"}});fpchip.innerHTML=pickedCardSVG(S.pCards[fp].r,S.pCards[fp].s);fpRow.appendChild(fpchip);}
+    pc.appendChild(fpRow);banner.appendChild(pc);scroll.appendChild(banner);
+
+    // ── SCOREBOARD ──
+    var scoreList=el("div",{style:{display:"flex",flexDirection:"column",gap:"9px",marginBottom:"14px"}});
+    S.pOrder.forEach(function(i){
+      var name=nn[i],score=S.scores[i];
+      var isOut=S.dropped[i],isElim=S.eliminated[i],isInactive=isOut||isElim;
+      var al=getAlert(i);
+      var isLowest=!isInactive&&score===minSc&&actSc.length>0;
+      var pc2=PCOLORS[i%7];
+      var dispC=al==="red"?RED:al==="yellow"?GOLD:pc2.main;
+      var pct=Math.min((score/tgt)*100,100);
+
+      var cardBg=isElim?"rgba(180,20,30,0.08)":
+        al==="red"?"linear-gradient(135deg,rgba(255,77,109,0.16),rgba(255,77,109,0.06))":
+        al==="yellow"?"linear-gradient(135deg,rgba(251,191,36,0.14),rgba(251,191,36,0.05))":
+        isLowest?"linear-gradient(135deg,rgba(255,255,255,0.1),rgba(255,255,255,0.05))":
+        "rgba(255,255,255,0.05)";
+      var cardBrd=isElim?"rgba(200,40,60,0.4)":isOut?"rgba(255,255,255,0.07)":
+        al==="red"?"rgba(255,77,109,0.5)":al==="yellow"?"rgba(251,191,36,0.45)":
+        isLowest?(pc2.main+"55"):"rgba(255,255,255,0.09)";
+
+      var card=el("div",{style:{borderRadius:"16px",padding:"12px 14px",transition:"all 0.22s",
+        opacity:isInactive?"0.45":"1",background:cardBg,border:"1.5px solid "+cardBrd,
+        boxShadow:isElim?"inset 0 0 20px rgba(200,30,50,0.1)":
+          isLowest&&!isInactive?"0 4px 24px "+pc2.main+"22":
+          al==="red"?"0 4px 18px rgba(255,77,109,0.18)":"none"}});
+
+      var topRow=el("div",{style:{display:"flex",alignItems:"center",justifyContent:"space-between"}});
+      var leftSide=el("div",{style:{display:"flex",alignItems:"center",gap:"9px"}});
+
+      // Card avatar with role badges
+      var avW=el("div",{style:{position:"relative",flexShrink:"0"}});
+      var avInner=el("div",{style:{width:"28px",height:"40px",borderRadius:"5px",overflow:"hidden",
+        boxShadow:isInactive?"none":"0 2px 10px "+pc2.main+"45",opacity:isInactive?"0.5":"1"}});
+      avInner.innerHTML=CARD_AVATARS[i%7];
+      if(isElim){
+        var xov=el("div",{style:{position:"absolute",inset:"0",width:"28px",height:"40px",borderRadius:"5px",
+          background:"rgba(200,30,50,0.7)",display:"flex",alignItems:"center",justifyContent:"center",
+          fontSize:"18px",fontWeight:"900",color:"#fff"}});
+        xov.textContent="✕";avW.appendChild(avInner);avW.appendChild(xov);
+      } else {avW.appendChild(avInner);}
+      // Dealer badge (🂠) on last in rotation
+      if(i===di&&!isInactive){
+        avW.appendChild(el("div",{style:{position:"absolute",top:"-5px",right:"-5px",width:"16px",height:"16px",
+          borderRadius:"50%",background:"#38bdf8",border:"2px solid rgba(10,5,20,0.9)",
+          display:"flex",alignItems:"center",justifyContent:"center",fontSize:"8px"}},"🂠"));
+      } else if(i===fp&&i!==di&&!isInactive){
+        avW.appendChild(el("div",{style:{position:"absolute",top:"-5px",right:"-5px",width:"16px",height:"16px",
+          borderRadius:"50%",background:GOLD,border:"2px solid rgba(10,5,20,0.9)",
+          display:"flex",alignItems:"center",justifyContent:"center",fontSize:"8px",
+          animation:"blink 1.8s ease-in-out infinite"}},"⭐"));
+      }
+      leftSide.appendChild(avW);
+
+      // Name + picked card chip + badges
+      var nb=el("div",null);
+      var nr=el("div",{style:{display:"flex",alignItems:"center",gap:"5px",flexWrap:"wrap",cursor:"pointer"}});
+      nr.title="Tap to rename";
+      nr.addEventListener("click",function(){ss({renameModal:{playerIdx:i,newName:nn[i]}});});
+      nr.appendChild(el("p",{style:{color:isInactive?"rgba(255,255,255,0.28)":"#fff",fontWeight:"800",fontSize:"14px"}},name));
+      // Picked card chip (mini)
+      if(S.pCards[i]&&!isInactive){
+        var miniCard=el("div",{style:{width:"14px",height:"20px",flexShrink:"0"}});
+        miniCard.innerHTML=pickedCardSVG(S.pCards[i].r,S.pCards[i].s);
+        nr.appendChild(miniCard);
+      }
+      if(isElim)nr.appendChild(el("span",{style:{background:"rgba(200,30,50,0.2)",color:"#ff6060",
+        fontSize:"8px",fontWeight:"800",borderRadius:"5px",padding:"2px 6px",
+        border:"1px solid rgba(200,50,60,0.38)"}},"❌ OUT"));
+      else if(al==="red")nr.appendChild(el("span",{style:{background:"rgba(255,77,109,0.2)",color:"#ff8fa3",
+        fontSize:"8px",fontWeight:"800",borderRadius:"5px",padding:"2px 6px",
+        border:"1px solid rgba(255,77,109,0.35)"}},"⚠ DANGER"));
+      else if(al==="yellow")nr.appendChild(el("span",{style:{background:"rgba(251,191,36,0.15)",color:"#fde68a",
+        fontSize:"8px",fontWeight:"800",borderRadius:"5px",padding:"2px 6px",
+        border:"1px solid rgba(251,191,36,0.3)"}},"⚠ CAUTION"));
+      nb.appendChild(nr);
+
+      // Sub-line: role info
+      var roleSub=isElim?"Reached "+tgt+" — eliminated":isOut?"Dropped out":"";
+      if(!isInactive){
+        if(i===fp&&i===di)roleSub="Picks first & Deals";
+        else if(i===fp)roleSub="⭐ Picks first this round";
+        else if(i===di)roleSub="🂠 Deals this round";
+        else roleSub="Seat "+(S.pOrder.indexOf(i)+1);
+      }
+      nb.appendChild(el("p",{style:{color:"rgba(255,255,255,0.26)",fontSize:"9px",marginTop:"1px"}},roleSub));
+      leftSide.appendChild(nb);topRow.appendChild(leftSide);
+
+      var rightSide=el("div",{style:{display:"flex",alignItems:"center",gap:"7px"}});
+      if(isInactive){
+        rightSide.appendChild(el("button",{style:{height:"28px",padding:"0 10px",borderRadius:"9px",cursor:"pointer",
+          background:"rgba(52,211,153,0.1)",border:"1px solid rgba(52,211,153,0.28)",
+          color:"#6ee7b7",fontSize:"10px",fontWeight:"800",fontFamily:"'Nunito',sans-serif"},
+          onClick:function(){ss({rejoinIdx:i});}},isElim?"Rejoin?":"Rejoin"));
+      }
+      rightSide.appendChild(el("button",{style:{width:"28px",height:"28px",borderRadius:"8px",
+        background:"rgba(255,255,255,0.07)",border:"1px solid rgba(255,255,255,0.14)",
+        color:"rgba(255,255,255,0.38)",fontSize:"13px",flexShrink:"0",cursor:"pointer",lineHeight:"1"},
+        onClick:function(){ss({editScoreModal:{playerIdx:i,newScore:""+score}});}},"✏️"));
+
+      var sb=el("div",{style:{textAlign:"right"}});
+      var sc2=al==="red"?"#ff6b8a":al==="yellow"?GOLD:isElim?"rgba(220,40,60,0.5)":isOut?"rgba(255,255,255,0.2)":isLowest?dispC:"#fff";
+      sb.appendChild(el("p",{style:{fontSize:"34px",lineHeight:"1",fontWeight:"900",fontFamily:"monospace",color:sc2,
+        textShadow:!isInactive&&(isLowest||al!=="none")?"0 0 20px "+dispC+"75":"none"}},""+score));
+      if(!isInactive)sb.appendChild(el("p",{style:{color:"rgba(255,255,255,0.3)",fontSize:"9px",marginTop:"1px"}},(tgt-score)+" left"));
+      else if(isElim)sb.appendChild(el("p",{style:{color:"rgba(200,50,60,0.6)",fontSize:"9px",marginTop:"1px"}},"≥ "+tgt));
+      rightSide.appendChild(sb);topRow.appendChild(rightSide);card.appendChild(topRow);
+
+      // Progress bar
+      if(!isInactive){
+        var barBg=el("div",{style:{height:"4px",background:"rgba(255,255,255,0.07)",borderRadius:"4px",overflow:"hidden",marginTop:"10px"}});
+        barBg.appendChild(el("div",{style:{height:"100%",width:pct+"%",borderRadius:"4px",transition:"width 0.5s ease",
+          background:al==="red"?"linear-gradient(90deg,#ff4d6d,#ff8fa3)":
+            al==="yellow"?"linear-gradient(90deg,#f59e0b,#fbbf24)":
+            "linear-gradient(90deg,"+dispC+","+dispC+"cc)"}}));
+        card.appendChild(barBg);
+      } else if(isElim){
+        var eBar=el("div",{style:{height:"4px",background:"rgba(255,255,255,0.07)",borderRadius:"4px",overflow:"hidden",marginTop:"10px"}});
+        eBar.appendChild(el("div",{style:{height:"100%",width:"100%",borderRadius:"4px",background:"linear-gradient(90deg,rgba(200,40,60,0.6),rgba(200,40,60,0.25))"}}));
+        card.appendChild(eBar);
+      }
+      scoreList.appendChild(card);
+    });
+    scroll.appendChild(scoreList);
+
+    // ── ROUND ENTRY ──
+    var entryBox=el("div",{style:{background:"rgba(255,255,255,0.06)",borderRadius:"20px",
+      border:"1px solid rgba(255,255,255,0.1)",padding:"16px 14px"}});
+    var entryHdr=el("div",{style:{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:"11px"}});
+    entryHdr.appendChild(el("p",{style:{color:"rgba(147,197,253,0.65)",fontSize:"10px",fontWeight:"800",
+      letterSpacing:"2px",textTransform:"uppercase"}},"Round "+S.round+" — Enter Points"));
+    if(S.rounds.length>0){
+      var lrBtn=el("button",{style:{height:"28px",padding:"0 10px",borderRadius:"8px",
+        background:"rgba(147,197,253,0.12)",border:"1px solid rgba(147,197,253,0.28)",
+        color:"#93c5fd",fontSize:"10px",fontWeight:"800",cursor:"pointer",fontFamily:"'Nunito',sans-serif"},
+        onClick:function(){ss({lastRoundModal:true});}});
+      lrBtn.textContent="📊 Last Rd";
+      entryHdr.appendChild(lrBtn);
+    }
+    entryBox.appendChild(entryHdr);
+
+    // Legend
+    var leg=el("div",{style:{display:"flex",gap:"6px",marginBottom:"12px"}});
+    [["DROP","+"+cfg.drop,GOLD],["MID","+"+cfg.midDrop,"#fb923c"],["SHOW","0 pts","#34d399"]].forEach(function(x){
+      var lc=el("div",{style:{flex:"1",borderRadius:"10px",padding:"6px 4px",textAlign:"center",
+        background:x[2]+"14",border:"1px solid "+x[2]+"28"}});
+      lc.appendChild(el("p",{style:{color:x[2],fontSize:"11px",fontWeight:"900"}},x[0]));
+      lc.appendChild(el("p",{style:{color:x[2],fontSize:"8px",marginTop:"1px",opacity:"0.7"}},x[1]));
+      leg.appendChild(lc);
+    });
+    entryBox.appendChild(leg);
+
+    // Player entry rows
+    var er=el("div",{style:{display:"flex",flexDirection:"column",gap:"8px",marginBottom:"13px"}});
+    S.pOrder.forEach(function(i){
+      if(S.dropped[i]||S.eliminated[i])return;
+      var isDrop=S.eType[i]==="drop",isMid=S.eType[i]==="middrop",isShow=S.eType[i]==="show";
+      var rowBg=isDrop?"rgba(251,191,36,0.07)":isMid?"rgba(249,115,22,0.07)":isShow?"rgba(52,211,153,0.07)":"rgba(255,255,255,0.04)";
+      var rowBrd=isDrop?"rgba(251,191,36,0.26)":isMid?"rgba(249,115,22,0.26)":isShow?"rgba(52,211,153,0.26)":"rgba(255,255,255,0.08)";
+      var row=el("div",{style:{background:rowBg,borderRadius:"14px",border:"1px solid "+rowBrd,padding:"10px 12px",transition:"all 0.14s"}});
+      var nr2=el("div",{style:{display:"flex",alignItems:"center",gap:"6px",marginBottom:"8px"}});
+
+      // Mini avatar + role badge
+      var mavW=el("div",{style:{position:"relative",flexShrink:"0"}});
+      var mav=el("div",{style:{width:"20px",height:"28px",borderRadius:"3px",overflow:"hidden",boxShadow:"0 2px 6px rgba(0,0,0,0.5)"}});
+      mav.innerHTML=CARD_AVATARS[i%7];mavW.appendChild(mav);
+      if(i===di)mavW.appendChild(el("div",{style:{position:"absolute",top:"-3px",right:"-3px",width:"12px",height:"12px",
+        borderRadius:"50%",background:"#38bdf8",border:"1.5px solid rgba(10,5,20,0.9)",
+        display:"flex",alignItems:"center",justifyContent:"center",fontSize:"6px"}},"🂠"));
+      else if(i===fp)mavW.appendChild(el("div",{style:{position:"absolute",top:"-3px",right:"-3px",width:"12px",height:"12px",
+        borderRadius:"50%",background:GOLD,border:"1.5px solid rgba(10,5,20,0.9)",
+        display:"flex",alignItems:"center",justifyContent:"center",fontSize:"6px",
+        animation:"blink 1.8s ease-in-out infinite"}},"⭐"));
+      nr2.appendChild(mavW);
+
+      // Name + picked card chip
+      var nameSpan=el("span",{style:{flex:"1",color:"#fff",fontSize:"13px",fontWeight:"700"}},nn[i]);
+      nr2.appendChild(nameSpan);
+      if(S.pCards[i]){
+        var epc=el("div",{style:{width:"14px",height:"20px",flexShrink:"0",marginRight:"2px"}});
+        epc.innerHTML=pickedCardSVG(S.pCards[i].r,S.pCards[i].s);
+        nr2.appendChild(epc);
+      }
+
+      [["DROP","drop",GOLD,isDrop],["MID","middrop","#fb923c",isMid],["SHOW","show","#34d399",isShow]].forEach(function(x){
+        nr2.appendChild(el("button",{style:{height:"28px",padding:"0 8px",borderRadius:"8px",fontSize:"10px",
+          fontWeight:"900",cursor:"pointer",transition:"all 0.13s",fontFamily:"'Nunito',sans-serif",
+          background:x[3]?x[2]:x[2]+"12",color:x[3]?(x[2]===GOLD?"#1a1000":"#fff"):x[2],
+          border:x[3]?"none":"1px solid "+x[2]+"28"},
+          onClick:function(){toggleEntry(i,x[1]);}},(x[0])));
+      });
+      row.appendChild(nr2);
+
+      var ir=el("div",{style:{display:"flex",alignItems:"center",gap:"8px"}});
+      var hint=isDrop?"Auto +"+cfg.drop:isMid?"Auto +"+cfg.midDrop:isShow?"Auto 0 (winner)":"Points (max "+cfg.maxScore+")";
+      ir.appendChild(el("span",{style:{color:"rgba(255,255,255,0.2)",fontSize:"9px",flex:"1"}},hint));
+      var dis=isDrop||isMid||isShow;
+      var inp=el("input",{style:{width:"70px",height:"42px",borderRadius:"10px",
+        background:dis?"rgba(255,255,255,0.04)":"rgba(255,255,255,0.1)",
+        border:"1.5px solid "+(isDrop?"rgba(251,191,36,0.38)":isMid?"rgba(249,115,22,0.38)":isShow?"rgba(52,211,153,0.38)":"rgba(255,255,255,0.2)"),
+        color:isDrop?GOLD:isMid?"#fb923c":isShow?"#34d399":"#fff",
+        fontSize:"22px",fontWeight:"900",textAlign:"center",fontFamily:"monospace",opacity:dis?"0.6":"1"}});
+      inp.type="number";inp.inputMode="numeric";inp.value=S.inScores[i]||"";inp.placeholder="0";inp.disabled=dis;
+      inp.addEventListener("input",function(){S.inScores[i]=inp.value;S.eType[i]="manual";});
+      inp.addEventListener("focus",function(){if(!dis)inp.style.borderColor=RED;});
+      inp.addEventListener("blur",function(){if(!dis)inp.style.borderColor="rgba(255,255,255,0.2)";});
+      ir.appendChild(inp);
+
+      // MAX button
+      if(!dis){
+        var maxBtn=el("button",{style:{height:"42px",padding:"0 10px",borderRadius:"10px",
+          background:"rgba(167,139,250,0.15)",border:"1px solid rgba(167,139,250,0.3)",
+          color:"#a78bfa",fontSize:"11px",fontWeight:"900",cursor:"pointer",
+          fontFamily:"'Nunito',sans-serif",flexShrink:"0"},
+          onClick:function(){S.inScores[i]=""+cfg.maxScore;S.eType[i]="manual";inp.value=""+cfg.maxScore;}},"MAX");
+        ir.appendChild(maxBtn);
+      }
+      row.appendChild(ir);er.appendChild(row);
+    });
+    entryBox.appendChild(er);
+    entryBox.appendChild(btn("✓  Confirm Round "+S.round,"linear-gradient(135deg,"+RED+",#c0392b)","#fff",confirmRound,
+      {boxShadow:"0 6px 22px rgba(255,77,109,0.5)",height:"52px",borderRadius:"15px"}));
+    scroll.appendChild(entryBox);
+
+  } else {
+    // ── HISTORY VIEW ──
+    scroll.appendChild(el("p",{style:{color:"rgba(147,197,253,0.55)",fontSize:"10px",fontWeight:"800",
+      letterSpacing:"2px",textTransform:"uppercase",marginBottom:"12px"}},"Score History"));
+    if(!S.rounds.length){
+      scroll.appendChild(el("div",{style:{textAlign:"center",padding:"50px 20px",color:"rgba(255,255,255,0.2)"}},[
+        el("div",{style:{fontSize:"44px",marginBottom:"12px"}},"📋"),
+        el("p",{style:{fontSize:"14px",fontWeight:"700"}},"No rounds yet")]));
+    } else {
+      var tw2=el("div",{style:{overflowX:"auto"}});
+      var tbl2=el("table",{style:{width:"100%",borderCollapse:"separate",borderSpacing:"0 5px",
+        minWidth:S.pCount>4?(S.pCount*62)+"px":"300px"}});
+      var th2=el("thead",null),thr2=el("tr",null);
+      thr2.appendChild(el("th",{style:{color:"rgba(147,197,253,0.4)",fontSize:"9px",textAlign:"left",
+        paddingBottom:"6px",textTransform:"uppercase",minWidth:"22px"}},"Rd"));
+      nn.forEach(function(n,i){
+        thr2.appendChild(el("th",{style:{color:PCOLORS[i%7].text,fontSize:"9px",fontWeight:"800",
+          textAlign:"center",paddingBottom:"6px",minWidth:"46px"}},n.length>5?n.slice(0,4)+"…":n));
+      });
+      th2.appendChild(thr2);tbl2.appendChild(th2);
+      var tb2=el("tbody",null);
+      S.rounds.forEach(function(h){
+        var tr2=el("tr",null);
+        tr2.appendChild(el("td",{style:{color:"rgba(255,255,255,0.28)",fontSize:"11px",padding:"7px 4px",
+          background:"rgba(255,255,255,0.04)",borderRadius:"8px 0 0 8px"}},"R"+h.round));
+        h.scores.forEach(function(s,i){
+          var t=(h.types&&h.types[i])||"manual",out=h.dropped&&h.dropped[i],elim=h.eliminated&&h.eliminated[i];
+          var td2=el("td",{style:{textAlign:"center",padding:"7px 3px",background:"rgba(255,255,255,0.04)",
+            borderRadius:i===nn.length-1?"0 8px 8px 0":"0"}});
+          if(out||elim)td2.appendChild(el("span",{style:{color:"rgba(255,255,255,0.1)",fontSize:"9px"}},"—"));
+          else{
+            var px=t==="drop"?"D":t==="middrop"?"M":t==="show"?"S":"+";
+            var pc3=t==="drop"?GOLD:t==="middrop"?"#fb923c":t==="show"?"#34d399":"#fff";
+            td2.appendChild(el("div",{style:{color:pc3,fontSize:"12px",fontWeight:"900",fontFamily:"monospace"}},px+s));
+            td2.appendChild(el("div",{style:{color:"rgba(255,255,255,0.28)",fontSize:"9px",fontFamily:"monospace",fontWeight:"700"}},""+h.totals[i]));
+          }
+          tr2.appendChild(td2);
+        });
+        tb2.appendChild(tr2);
+      });
+      // Current row
+      var cr=el("tr",null);
+      cr.appendChild(el("td",{style:{color:RED,fontSize:"8px",fontWeight:"800",padding:"7px 4px",
+        background:RED+"18",borderRadius:"8px 0 0 8px",textTransform:"uppercase"}},"Now"));
+      S.scores.forEach(function(s,i){
+        var td3=el("td",{style:{textAlign:"center",padding:"7px 3px",background:RED+"18",
+          borderRadius:i===nn.length-1?"0 8px 8px 0":"0"}});
+        td3.appendChild(el("div",{style:{color:(S.dropped[i]||S.eliminated[i])?"rgba(255,255,255,0.1)":"#fff",
+          fontSize:"15px",fontWeight:"900",fontFamily:"monospace"}},""+s));
+        cr.appendChild(td3);
+      });
+      tb2.appendChild(cr);tbl2.appendChild(tb2);tw2.appendChild(tbl2);scroll.appendChild(tw2);
+      scroll.appendChild(el("p",{style:{color:"rgba(255,255,255,0.12)",fontSize:"8px",marginTop:"8px",textAlign:"center"}},
+        "D=Drop(+"+cfg.drop+") · M=Mid(+"+cfg.midDrop+") · S=Show(0)"));
+    }
+  }
+  wrap.appendChild(scroll);
+
+  // ════════════════════════════════════════
+  //  MODALS
+  // ════════════════════════════════════════
+
+  // ── REJOIN ──
+  if(S.rejoinIdx!==null){
+    var ri=S.rejoinIdx;
+    // Max of other players' scores (not rejoiner's own)
+    var riOtherScores=S.scores.filter(function(s,j){return j!==ri;});
+    var riMaxOther=riOtherScores.length?Math.max.apply(null,riOtherScores):0;
+    var riNewScore=riMaxOther+1;
+    var rm=modal([
+      el("div",{style:{fontSize:"32px",textAlign:"center",marginBottom:"8px"}},"🔄"),
+      el("p",{style:{fontSize:"20px",color:"#fff",fontWeight:"900",textAlign:"center",marginBottom:"16px"}},"Rejoin Game?"),
+      el("div",{style:{background:"rgba(255,255,255,0.05)",borderRadius:"14px",padding:"14px",marginBottom:"16px"}},[
+        el("p",{style:{color:"rgba(255,255,255,0.4)",fontSize:"12px",marginBottom:"10px",textAlign:"center"}},
+          nn[ri]+" will rejoin after "+nn[di]+" (the dealer)"),
+        el("div",{style:{display:"flex",gap:"10px"}},[
+          el("div",{style:{flex:"1",background:"rgba(52,211,153,0.12)",borderRadius:"11px",padding:"10px",textAlign:"center",border:"1px solid rgba(52,211,153,0.25)"}},[
+            el("p",{style:{color:"#34d399",fontSize:"26px",fontWeight:"900",fontFamily:"monospace"}},""+riNewScore),
+            el("p",{style:{color:"rgba(52,211,153,0.45)",fontSize:"10px"}},"New score (max others +1)")]),
+          el("div",{style:{flex:"1",background:"rgba(56,189,248,0.1)",borderRadius:"11px",padding:"10px",textAlign:"center",border:"1px solid rgba(56,189,248,0.22)"}},[
+            el("p",{style:{color:"#38bdf8",fontSize:"13px",fontWeight:"800"}},nn[di]),
+            el("p",{style:{color:"rgba(56,189,248,0.45)",fontSize:"10px"}},"🂠 Current Dealer")])])]),
+      el("div",{style:{display:"flex",gap:"9px"}},[
+        btn("Cancel","rgba(255,255,255,0.09)","#fff",function(){ss({rejoinIdx:null});},
+          {flex:"1",border:"1px solid rgba(255,255,255,0.14)",boxShadow:"none",height:"46px"}),
+        btn("Rejoin ✓","#10b981","#fff",function(){doRejoin(ri);},
+          {flex:"1",boxShadow:"0 4px 16px rgba(16,185,129,0.4)",height:"46px"})])
+    ],"rgba(52,211,153,0.4)");
+    wrap.appendChild(rm.ov);
+  }
+
+  // ── ADD PLAYER ──
+  if(S.addPlayerModal!==null){
+    var ap=S.addPlayerModal,canAdd=S.pCount<7;
+    var maxS3=Math.max.apply(null,S.scores.length?S.scores:[0]);
+    var apContent=[
+      el("div",{style:{fontSize:"28px",textAlign:"center",marginBottom:"6px"}},"👤"),
+      el("p",{style:{fontSize:"20px",color:"#fff",fontWeight:"900",textAlign:"center",marginBottom:"4px"}},"Add New Player"),
+      el("p",{style:{color:"rgba(255,255,255,0.32)",fontSize:"11px",textAlign:"center",marginBottom:"16px"}},"Joins after current dealer")
+    ];
+    if(!canAdd){
+      apContent.push(el("div",{style:{background:"rgba(255,77,109,0.1)",borderRadius:"12px",padding:"12px",
+        textAlign:"center",marginBottom:"16px",border:"1px solid rgba(255,77,109,0.28)"}},
+        el("p",{style:{color:"#ff8fa3",fontSize:"13px",fontWeight:"700"}},"Maximum 7 players reached")));
+    } else {
+      var ni2=S.pCount,nc2=PCOLORS[ni2%7];
+      var apRow=el("div",{style:{display:"flex",alignItems:"center",gap:"10px",marginBottom:"14px"}});
+      apRow.appendChild(cardAv(ni2,28,40));
+      var apNW=el("div",{style:{flex:"1"}});
+      apNW.appendChild(el("p",{style:{color:"rgba(255,255,255,0.32)",fontSize:"9px",fontWeight:"800",letterSpacing:"2px",textTransform:"uppercase",marginBottom:"5px"}},"Player Name"));
+      var apNI=inpEl("text",ap.name,"Enter name",function(v){S.addPlayerModal.name=apNI.value;},{});
+      apNW.appendChild(apNI);apRow.appendChild(apNW);apContent.push(apRow);
+
+      apContent.push(el("p",{style:{color:"rgba(255,255,255,0.32)",fontSize:"9px",fontWeight:"800",letterSpacing:"2px",textTransform:"uppercase",marginBottom:"6px"}},"Picked Card"));
+      apContent.push(makeCardPicker(ni2,function(){render();}));
+
+      apContent.push(el("p",{style:{color:"rgba(255,255,255,0.32)",fontSize:"9px",fontWeight:"800",letterSpacing:"2px",textTransform:"uppercase",marginBottom:"8px",marginTop:"12px"}},"Starting Score"));
+      var apr=el("div",{style:{display:"flex",gap:"8px",marginBottom:"10px"}});
+      ["high","custom"].forEach(function(type){
+        var isA=ap.scoreType===type;
+        apr.appendChild(el("button",{style:{flex:"1",height:"46px",borderRadius:"12px",fontWeight:"800",fontSize:"12px",
+          cursor:"pointer",fontFamily:"'Nunito',sans-serif",transition:"all 0.14s",
+          background:isA?"#34d399":"rgba(255,255,255,0.08)",color:isA?"#001a0a":"rgba(255,255,255,0.55)",
+          border:"1.5px solid "+(isA?"#34d399":"rgba(255,255,255,0.18)"),transform:isA?"scale(1.03)":"scale(1)"},
+          onClick:function(){S.addPlayerModal.scoreType=type;render();}},
+          type==="high"?"Highest +"+(maxS3+1):"Custom"));
+      });
+      apContent.push(apr);
+      if(ap.scoreType==="custom"){
+        var csi=el("input",{style:{width:"100%",height:"46px",borderRadius:"12px",
+          background:"rgba(255,255,255,0.09)",border:"1.5px solid #34d399",color:"#34d399",
+          fontSize:"22px",fontWeight:"900",textAlign:"center",fontFamily:"monospace",marginBottom:"10px"}});
+        csi.type="number";csi.inputMode="numeric";csi.placeholder="0";csi.value=ap.customScore;
+        csi.addEventListener("input",function(){S.addPlayerModal.customScore=csi.value;});
+        apContent.push(csi);
+      }
+      var prevSc=ap.scoreType==="custom"?(parseInt(ap.customScore)||0):maxS3+1;
+      apContent.push(el("div",{style:{background:"rgba(52,211,153,0.08)",borderRadius:"12px",border:"1px solid rgba(52,211,153,0.22)",
+        padding:"10px 14px",marginBottom:"16px",display:"flex",alignItems:"center",justifyContent:"space-between"}},[
+        el("p",{style:{color:"rgba(52,211,153,0.6)",fontSize:"12px",fontWeight:"700"}},"Starting with"),
+        el("p",{style:{color:"#34d399",fontSize:"26px",fontWeight:"900",fontFamily:"monospace"}},""+prevSc)]));
+    }
+    var apBtns=el("div",{style:{display:"flex",gap:"9px"}});
+    apBtns.appendChild(btn("Cancel","rgba(255,255,255,0.09)","#fff",function(){ss({addPlayerModal:null});},
+      {flex:"1",border:"1px solid rgba(255,255,255,0.14)",boxShadow:"none",height:"46px"}));
+    if(canAdd)apBtns.appendChild(btn("Add Player ✓","#10b981","#fff",
+      function(){if(!S.addPlayerModal.name.trim()){apNI.style.borderColor=RED;apNI.focus();return;}doAddPlayer();},
+      {flex:"1",boxShadow:"0 4px 16px rgba(16,185,129,0.35)",height:"46px"}));
+    apContent.push(apBtns);
+    var apm=modal(apContent,"rgba(52,211,153,0.4)");
+    wrap.appendChild(apm.ov);
+  }
+
+  // ── EDIT SCORE ──
+  if(S.editScoreModal!==null){
+    var em=S.editScoreModal,eName=nn[em.playerIdx];
+    var eC=PCOLORS[em.playerIdx%7],eCur=S.scores[em.playerIdx];
+    var emI;
+    var emContent=[
+      el("div",{style:{display:"flex",alignItems:"center",gap:"12px",marginBottom:"18px"}},[
+        cardAv(em.playerIdx,28,40),
+        el("div",null,[
+          el("p",{style:{color:"#fff",fontWeight:"900",fontSize:"16px"}},eName),
+          el("p",{style:{color:"rgba(255,255,255,0.32)",fontSize:"11px"}},"Edit total score")])]),
+      el("div",{style:{display:"flex",alignItems:"center",gap:"10px",background:"rgba(255,255,255,0.04)",
+        borderRadius:"14px",padding:"12px 14px",marginBottom:"14px"}},[
+        el("div",{style:{flex:"1",textAlign:"center"}},[
+          lbl("Current"),
+          el("p",{style:{color:"rgba(255,255,255,0.45)",fontSize:"28px",fontWeight:"900",fontFamily:"monospace"}},""+eCur)]),
+        el("div",{style:{color:"rgba(255,255,255,0.16)",fontSize:"18px",fontWeight:"900"}},"→"),
+        el("div",{style:{flex:"1",textAlign:"center"}},[
+          lbl("New Score",eC.main),
+          (function(){
+            emI=inpEl("number",em.newScore,""+eCur,function(v){S.editScoreModal.newScore=v;},
+              {border:"2px solid "+eC.main,color:eC.main,fontSize:"26px",fontWeight:"900",
+               textAlign:"center",fontFamily:"monospace",height:"52px"});
+            var qr=el("div",{style:{display:"flex",gap:"4px",marginTop:"10px"}});
+            [-10,-5,-1,1,5,10].forEach(function(d){
+              var isN=d<0;
+              qr.appendChild(el("button",{style:{flex:"1",height:"34px",borderRadius:"8px",fontSize:"11px",
+                fontWeight:"800",cursor:"pointer",fontFamily:"'Nunito',sans-serif",
+                background:isN?"rgba(255,77,109,0.1)":"rgba(52,211,153,0.1)",
+                color:isN?"#ff8fa3":"#6ee7b7",border:"1px solid "+(isN?"rgba(255,77,109,0.22)":"rgba(52,211,153,0.22)")},
+                onClick:function(){
+                  var cur=parseInt(S.editScoreModal.newScore);if(isNaN(cur))cur=eCur;
+                  var next=Math.max(0,cur+d);S.editScoreModal.newScore=""+next;emI.value=""+next;
+                }},(d>0?"+":"")+d));
+            });
+            var w2=el("div",null);w2.appendChild(emI);w2.appendChild(qr);return w2;
+          })()])]),
+      el("div",{style:{display:"flex",gap:"9px",marginTop:"4px"}},[
+        btn("Cancel","rgba(255,255,255,0.09)","#fff",function(){ss({editScoreModal:null});},
+          {flex:"1",border:"1px solid rgba(255,255,255,0.14)",boxShadow:"none",height:"46px"}),
+        btn("Save ✓",eC.main,"#fff",
+          function(){var v=parseInt(S.editScoreModal.newScore);if(isNaN(v)||v<0)return;doEditScore();},
+          {flex:"1",boxShadow:"0 4px 16px "+eC.main+"45",height:"46px"})])
+    ];
+    var eModal=modal(emContent,eC.main+"70");
+    wrap.appendChild(eModal.ov);
+  }
+
+  // ── RENAME ──
+  if(S.renameModal!==null){
+    var rnm=S.renameModal,rnC=PCOLORS[rnm.playerIdx%7];
+    var rnI;
+    var rnContent=[
+      el("div",{style:{display:"flex",alignItems:"center",gap:"12px",marginBottom:"18px"}},[
+        cardAv(rnm.playerIdx,28,40),
+        el("div",null,[
+          el("p",{style:{color:rnC.main,fontSize:"9px",fontWeight:"800",letterSpacing:"2px",textTransform:"uppercase",marginBottom:"2px"}},"Rename Player"),
+          el("p",{style:{color:"#fff",fontWeight:"900",fontSize:"15px"}},nn[rnm.playerIdx])])]),
+      lbl("New Name"),
+      (function(){
+        rnI=inpEl("text",rnm.newName,"Player name",function(v){S.renameModal.newName=v;},
+          {border:"2px solid "+rnC.main,color:"#fff",fontSize:"18px",fontWeight:"800",marginBottom:"16px"});
+        return rnI;
+      })(),
+      el("div",{style:{display:"flex",gap:"9px"}},[
+        btn("Cancel","rgba(255,255,255,0.09)","#fff",function(){ss({renameModal:null});},
+          {flex:"1",border:"1px solid rgba(255,255,255,0.14)",boxShadow:"none",height:"46px"}),
+        btn("Save ✓",rnC.main,"#fff",
+          function(){if(!S.renameModal.newName.trim()){rnI.style.borderColor=RED;rnI.focus();return;}doRename();},
+          {flex:"1",boxShadow:"0 4px 16px "+rnC.main+"45",height:"46px"})])
+    ];
+    var rnModal=modal(rnContent,rnC.main+"70");
+    setTimeout(function(){rnI.focus();rnI.select();},80);
+    wrap.appendChild(rnModal.ov);
+  }
+
+  // ── LAST ROUND ──
+  if(S.lastRoundModal&&S.rounds.length>0){
+    var lr=S.rounds[S.rounds.length-1];
+    var lrList=el("div",{style:{display:"flex",flexDirection:"column",gap:"7px",marginBottom:"18px"}});
+    S.pOrder.forEach(function(i){
+      var sc3=lr.scores[i],tot=lr.totals[i],t=(lr.types&&lr.types[i])||"manual";
+      var out=(lr.dropped&&lr.dropped[i])||(lr.eliminated&&lr.eliminated[i]);
+      var tc3=t==="drop"?GOLD:t==="middrop"?"#fb923c":t==="show"?"#34d399":"#fff";
+      var px=t==="drop"?"DROP":t==="middrop"?"MID DROP":t==="show"?"SHOW (won)":"Points";
+      var row=el("div",{style:{display:"flex",alignItems:"center",justifyContent:"space-between",
+        background:"rgba(255,255,255,0.05)",borderRadius:"11px",padding:"10px 13px",
+        border:"1px solid rgba(255,255,255,0.08)"}});
+      var rowL=el("div",{style:{display:"flex",alignItems:"center",gap:"9px"}});
+      rowL.appendChild(cardAv(i,20,28));
+      var rowNB=el("div",null);
+      rowNB.appendChild(el("p",{style:{color:out?"rgba(255,255,255,0.28)":"#fff",fontWeight:"800",fontSize:"13px"}},nn[i]));
+      rowNB.appendChild(el("p",{style:{color:out?"rgba(255,255,255,0.15)":tc3,fontSize:"9px",fontWeight:"700"}},out?"—":px));
+      rowL.appendChild(rowNB);row.appendChild(rowL);
+      var rowR=el("div",{style:{textAlign:"right"}});
+      rowR.appendChild(el("p",{style:{color:out?"rgba(255,255,255,0.15)":tc3,fontSize:"22px",fontWeight:"900",fontFamily:"monospace",lineHeight:"1"}},out?"—":(t==="show"?"0":"+"+sc3)));
+      if(!out)rowR.appendChild(el("p",{style:{color:"rgba(255,255,255,0.35)",fontSize:"9px"}},"Total → "+tot));
+      row.appendChild(rowR);lrList.appendChild(row);
+    });
+    var lrModal=modal([
+      el("div",{style:{fontSize:"24px",textAlign:"center",marginBottom:"6px"}},"📊"),
+      el("p",{style:{fontSize:"18px",color:"#fff",fontWeight:"900",textAlign:"center",marginBottom:"4px"}},"Round "+lr.round+" Recap"),
+      el("p",{style:{color:"rgba(255,255,255,0.35)",fontSize:"10px",textAlign:"center",marginBottom:"16px"}},"Previous round breakdown"),
+      lrList,
+      btn("Close","rgba(255,255,255,0.09)","#fff",function(){ss({lastRoundModal:false});},
+        {border:"1px solid rgba(255,255,255,0.14)",boxShadow:"none",height:"46px"})
+    ],"rgba(147,197,253,0.35)");
+    wrap.appendChild(lrModal.ov);
+  }
+
+  // ── UNDO ──
+  if(S.undoModal&&S.rounds.length>0){
+    var lastRd=S.rounds[S.rounds.length-1];
+    var undoModal=modal([
+      el("div",{style:{fontSize:"32px",textAlign:"center",marginBottom:"8px"}},"↩"),
+      el("p",{style:{fontSize:"20px",color:"#fff",fontWeight:"900",textAlign:"center",marginBottom:"6px"}},"Undo Round "+lastRd.round+"?"),
+      el("p",{style:{color:"rgba(255,255,255,0.4)",fontSize:"12px",textAlign:"center",lineHeight:"1.5",marginBottom:"18px"}},"Scores will revert to before Round "+lastRd.round+". This cannot be undone again after."),
+      el("div",{style:{background:"rgba(167,139,250,0.07)",borderRadius:"14px",padding:"12px",marginBottom:"18px",border:"1px solid rgba(167,139,250,0.22)"}},[
+        el("p",{style:{color:"rgba(167,139,250,0.7)",fontSize:"10px",fontWeight:"800",letterSpacing:"2px",textTransform:"uppercase",marginBottom:"8px"}},"Scores to Restore"),
+        el("div",{style:{display:"flex",gap:"6px",flexWrap:"wrap"}},
+          S.pOrder.map(function(i){
+            var d2=el("div",{style:{borderRadius:"9px",padding:"4px 8px",
+              background:"rgba(255,255,255,0.06)",border:"1px solid rgba(255,255,255,0.09)"}});
+            d2.appendChild(el("p",{style:{color:PCOLORS[i%7].text,fontSize:"10px",fontWeight:"800"}},nn[i]));
+            d2.appendChild(el("p",{style:{color:"#fff",fontSize:"16px",fontWeight:"900",fontFamily:"monospace",textAlign:"center"}},""+lastRd.prevScores[i]));
+            return d2;
+          }))]),
+      el("div",{style:{display:"flex",gap:"9px"}},[
+        btn("Cancel","rgba(255,255,255,0.09)","#fff",function(){ss({undoModal:false});},
+          {flex:"1",border:"1px solid rgba(255,255,255,0.14)",boxShadow:"none",height:"46px"}),
+        btn("Undo Round ↩","#7c3aed","#fff",doUndo,
+          {flex:"1",boxShadow:"0 4px 16px rgba(124,58,237,0.45)",height:"46px"})])
+    ],"rgba(167,139,250,0.45)");
+    wrap.appendChild(undoModal.ov);
+  }
+
+  // ── END GAME ──
+  if(S.cfmReset){
+    var crm=modal([
+      el("div",{style:{fontSize:"36px",textAlign:"center",marginBottom:"10px"}},"⚠️"),
+      el("p",{style:{fontSize:"20px",color:"#fff",fontWeight:"900",marginBottom:"8px"}},"End Game?"),
+      el("p",{style:{color:"rgba(255,255,255,0.4)",fontSize:"13px",lineHeight:"1.5",marginBottom:"22px"}},"All scores will be cleared and you'll return to home."),
+      el("div",{style:{display:"flex",gap:"9px"}},[
+        btn("Cancel","rgba(255,255,255,0.09)","#fff",function(){ss({cfmReset:false});},
+          {flex:"1",border:"1px solid rgba(255,255,255,0.14)",boxShadow:"none",height:"46px"}),
+        btn("End Game",RED,"#fff",endGame,{flex:"1",boxShadow:"none",height:"46px"})])
+    ],"rgba(255,77,109,0.4)");
+    wrap.appendChild(crm.ov);
+  }
+
+  return wrap;
+}
+
+// ══════════════════════════════════════════════════════════════
+//  RENDER CONTROLLER
+// ══════════════════════════════════════════════════════════════
+function render(){
+  var app=document.getElementById("app");
+  app.innerHTML="";
+  var sc=S.screen;
+  var node=sc==="welcome"?renderWelcome():
+    sc==="midgame"?renderMidGame():
+    sc==="setup"?renderSetup():
+    sc==="dropCfg"?renderDropCfg():
+    sc==="pastGames"?renderPastGames():
+    sc==="gameDetail"?renderGameDetail():
+    sc==="winner"?renderWinner():
+    sc==="game"?renderGame():renderWelcome();
+  app.appendChild(node);
+  syncHistoryForModal();
+}
+render();
+</script>
+</body>
+</html>
